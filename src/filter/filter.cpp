@@ -1636,7 +1636,7 @@ Value entropyfilt(const Value &I, const Value &domain, keel::Allocator *mr)
     if (dom_h == 0 || dom_w == 0) return out;
 
     const keel::u8 *src = isLogical ? Iu.logicalData() : Iu.uint8Data();
-    (void)keel::image::entropyfilt_u8(
+    (void)keel::image::entropyfilt_2d(
         keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(src, N), H, W), nbins,
         keel::MatRef<keel::u8>(dom.as_ref(), dom_h, dom_w),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
