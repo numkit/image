@@ -306,20 +306,6 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
     const keel::usize plane = H * W;
     Value out = Value::matrix(H, W, x.type(), mr);
 
-    auto pix = [&](keel::usize i, keel::usize p){ return x.elemAsDouble(p * plane + i); };
-    auto store = [&](keel::usize i, keel::f64 v) {
-        switch (x.type()) {
-            case ValueType::DOUBLE: out.doubleDataMut()[i] = v; break;
-            case ValueType::SINGLE: out.singleDataMut()[i] = (keel::f32)v; break;
-            case ValueType::UINT8:  out.uint8DataMut()[i]  = satCast<keel::u8>(v); break;
-            case ValueType::UINT16: out.uint16DataMut()[i] = satCast<keel::u16>(v); break;
-            case ValueType::INT16:  out.int16DataMut()[i]  = satCast<keel::i16>(v); break;
-            default:
-                throw Error("rgb2gray: unsupported class", 0, 0, "rgb2gray", "",
-                            "numkit:rgb2gray:badtype");
-        }
-    };
-
     if (x.type() == ValueType::UINT8) {
         const keel::u8 *R = x.uint8Data();
         (void)keel::image::rgb_to_gray_planar(
@@ -338,13 +324,36 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
             keel::MutArrayRef<keel::f64>(out.doubleDataMut(), plane));
         return out;
     }
-
-    // Generic (single / uint16 / int16).
-    for (keel::usize i = 0; i < plane; ++i) {
-        const keel::f64 y = keel::image::rgb_to_gray(pix(i, 0), pix(i, 1), pix(i, 2));
-        store(i, y);
+    if (x.type() == ValueType::SINGLE) {
+        const keel::f32 *R = x.singleData();
+        (void)keel::image::rgb_to_gray_planar(
+            keel::ArrayRef<keel::f32>(R, plane),
+            keel::ArrayRef<keel::f32>(R + plane, plane),
+            keel::ArrayRef<keel::f32>(R + 2 * plane, plane),
+            keel::MutArrayRef<keel::f32>(out.singleDataMut(), plane));
+        return out;
     }
-    return out;
+    if (x.type() == ValueType::UINT16) {
+        const keel::u16 *R = x.uint16Data();
+        (void)keel::image::rgb_to_gray_planar(
+            keel::ArrayRef<keel::u16>(R, plane),
+            keel::ArrayRef<keel::u16>(R + plane, plane),
+            keel::ArrayRef<keel::u16>(R + 2 * plane, plane),
+            keel::MutArrayRef<keel::u16>(out.uint16DataMut(), plane));
+        return out;
+    }
+    if (x.type() == ValueType::INT16) {
+        const keel::i16 *R = x.int16Data();
+        (void)keel::image::rgb_to_gray_planar(
+            keel::ArrayRef<keel::i16>(R, plane),
+            keel::ArrayRef<keel::i16>(R + plane, plane),
+            keel::ArrayRef<keel::i16>(R + 2 * plane, plane),
+            keel::MutArrayRef<keel::i16>(out.int16DataMut(), plane));
+        return out;
+    }
+
+    throw Error("rgb2gray: unsupported class", 0, 0, "rgb2gray", "",
+                "numkit:rgb2gray:badtype");
 }
 
 Value im2gray(const Value &x, keel::Allocator *mr) {

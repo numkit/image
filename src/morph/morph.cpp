@@ -133,9 +133,24 @@ Value morph_op(const Value &I, const Value &SE, keel::Allocator *mr)
     Value out = Value::matrix(H, W, I.type(), mr);
     if (H == 0 || W == 0) return out;
 
-    if (I.type() == ValueType::LOGICAL || I.type() == ValueType::UINT8) {
-        const keel::u8 *src = I.isLogical() ? I.logicalData() : I.uint8Data();
-        keel::u8 *dst = out.isLogical() ? out.logicalDataMut() : out.uint8DataMut();
+    if (I.isLogical()) {
+        const keel::u8 *src = I.logicalData();
+        keel::u8 *dst = out.logicalDataMut();
+        const keel::usize n = H * W;
+        const keel::MatRef<keel::u8> src_ref(keel::ArrayRef<keel::u8>(src, n), H, W);
+        const keel::MatRef<keel::u8> se_ref(se.mask.as_ref(), se.rows, se.cols);
+        const keel::MutMatRef<keel::u8> dst_ref(keel::MutArrayRef<keel::u8>(dst, n), H, W);
+        if constexpr (IsErode) {
+            (void)keel::image::morph_erode_binary(src_ref, se_ref, dst_ref, scratch.allocator());
+        } else {
+            (void)keel::image::morph_dilate_binary(src_ref, se_ref, dst_ref, scratch.allocator());
+        }
+        return out;
+    }
+
+    if (I.type() == ValueType::UINT8) {
+        const keel::u8 *src = I.uint8Data();
+        keel::u8 *dst = out.uint8DataMut();
         const keel::usize n = H * W;
         const keel::MatRef<keel::u8> src_ref(keel::ArrayRef<keel::u8>(src, n), H, W);
         const keel::MatRef<keel::u8> se_ref(se.mask.as_ref(), se.rows, se.cols);

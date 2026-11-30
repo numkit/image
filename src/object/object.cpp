@@ -264,10 +264,22 @@ Value edge(const Value &I, keel::StringRef methodRaw, keel::f64 thresh_lo, keel:
     const keel::usize W = I.dims().cols();
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
+    keel::MutMatRef<keel::u8> out_ref(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W);
+    if (I.type() == ValueType::UINT8) {
+        (void)keel::image::edge_2d(
+            keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(I.uint8Data(), H * W), H, W),
+            em, thresh_lo, out_ref, mr);
+        return out;
+    }
+    if (I.type() == ValueType::DOUBLE) {
+        (void)keel::image::edge_2d(
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), H * W), H, W),
+            em, thresh_lo, out_ref, mr);
+        return out;
+    }
     auto in = extract_double(I, mr);
     (void)keel::image::edge_2d(
-        keel::MatRef<keel::f64>(in.as_ref(), H, W), em, thresh_lo,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
+        keel::MatRef<keel::f64>(in.as_ref(), H, W), em, thresh_lo, out_ref, mr);
     return out;
 }
 

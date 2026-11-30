@@ -24,17 +24,31 @@ namespace numkit::image {
 
 namespace {
 
-keel::Array<keel::u8> read_bw_col_major(const Value &BW, keel::Allocator *mr)
-{
-    const keel::usize N = BW.numel();
-    keel::Array<keel::u8> out(N, mr);
-    if (BW.isLogical()) {
-        const keel::u8 *src = BW.logicalData();
-        for (keel::usize i = 0; i < N; ++i) out[i] = src[i] ? 1u : 0u;
-    } else {
-        for (keel::usize i = 0; i < N; ++i) out[i] = (BW.elemAsDouble(i) != 0.0) ? 1u : 0u;
+struct BwView {
+    const keel::u8 *ptr = nullptr;
+    keel::usize n = 0;
+    keel::Array<keel::u8> owned;
+
+    explicit BwView(keel::Allocator *mr) noexcept : owned(mr) {}
+
+    [[nodiscard]] keel::ArrayRef<keel::u8> span() const noexcept {
+        return keel::ArrayRef<keel::u8>(ptr ? ptr : owned.data(), n);
     }
-    return out;
+};
+
+BwView view_bw_col_major(const Value &BW, keel::Allocator *mr)
+{
+    BwView v(mr);
+    v.n = BW.numel();
+    if (BW.isLogical()) {
+        v.ptr = BW.logicalData();
+    } else {
+        v.owned.resize(v.n);
+        for (keel::usize i = 0; i < v.n; ++i) {
+            v.owned[i] = (BW.elemAsDouble(i) != 0.0) ? keel::u8{1} : keel::u8{0};
+        }
+    }
+    return v;
 }
 
 void bwconncomp_argcheck(const Value &BW)
@@ -185,12 +199,12 @@ bwlabel(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
     const keel::usize N = H * W;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::i32> L(N, 0, mr);
     keel::i32 K = 0;
     if (N > 0) {
         const auto kres = keel::image::bwlabel_2d(
-            keel::MatRef<keel::u8>(fg.as_ref(), H, W), conn,
+            keel::MatRef<keel::u8>(fg.span(), H, W), conn,
             keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
         K = kres.value_or(0);
     }
@@ -208,12 +222,12 @@ bwlabeln(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize W = BW.dims().dim(1);
     const keel::usize D = BW.numel() / keel::max<keel::usize>(1, H * W);
     const keel::usize N = BW.numel();
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::i32> L(N, 0, mr);
     keel::i32 K = 0;
     if (N > 0) {
         const auto kres = keel::image::bwlabel_3d(
-            keel::VolRef<keel::u8>(fg.as_ref(), H, W, D), conn,
+            keel::VolRef<keel::u8>(fg.span(), H, W, D), conn,
             keel::MutVolRef<keel::i32>(L.as_mut_ref(), H, W, D), mr);
         K = kres.value_or(0);
     }
@@ -234,12 +248,12 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
     const keel::usize N = H * W;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::i32> L(N, 0, mr);
     keel::i32 K = 0;
     if (N > 0) {
         const auto kres = keel::image::bwlabel_2d(
-            keel::MatRef<keel::u8>(fg.as_ref(), H, W), conn,
+            keel::MatRef<keel::u8>(fg.span(), H, W), conn,
             keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
         K = kres.value_or(0);
     }
@@ -324,10 +338,18 @@ Value cc2bw(const Value &CC, const Value &objects_to_keep, keel::Allocator *mr)
 Value bwarea(const Value &BW, keel::Allocator *mr)
 {
     const keel::usize N = BW.numel();
-    keel::f64 area = 0.0;
-    for (keel::usize i = 0; i < N; ++i)
-        if (BW.elemAsDouble(i) != 0.0) area += 1.0;
-    return Value::scalar(area, mr);
+    keel::usize area_cnt = 0;
+    if (BW.isLogical()) {
+        const keel::u8 *d = BW.logicalData();
+        for (keel::usize i = 0; i < N; ++i) {
+            if (d[i] != keel::u8{0}) ++area_cnt;
+        }
+    } else {
+        for (keel::usize i = 0; i < N; ++i) {
+            if (BW.elemAsDouble(i) != 0.0) ++area_cnt;
+        }
+    }
+    return Value::scalar(keel::as<keel::f64>(area_cnt), mr);
 }
 
 Value bwperim(const Value &BW, keel::i32 conn, keel::Allocator *mr)
@@ -337,9 +359,9 @@ Value bwperim(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize W = BW.dims().cols();
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     (void)keel::image::bwperim_2d(
-        keel::MatRef<keel::u8>(fg.as_ref(), H, W), conn,
+        keel::MatRef<keel::u8>(fg.span(), H, W), conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W));
     return out;
 }
@@ -351,9 +373,9 @@ Value bwareaopen(const Value &BW, keel::i32 P, keel::i32 conn, keel::Allocator *
     const keel::usize W = BW.dims().cols();
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     (void)keel::image::bwareaopen_2d(
-        keel::MatRef<keel::u8>(fg.as_ref(), H, W), P, conn,
+        keel::MatRef<keel::u8>(fg.span(), H, W), P, conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
     return out;
 }
@@ -365,12 +387,12 @@ Value bwboundaries(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *Nout
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
     const keel::usize N = H * W;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::i32> L(N, 0, mr);
     keel::image::BoundariesResult bres(mr);
     if (N > 0) {
         auto r = keel::image::bwboundaries_2d(
-            keel::MatRef<keel::u8>(fg.as_ref(), H, W), conn,
+            keel::MatRef<keel::u8>(fg.span(), H, W), conn,
             keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
         if (r.is_ok()) bres = keel::move(*r);
     }
@@ -408,26 +430,6 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
     const keel::usize W = BW_or_L.dims().cols();
     const keel::usize N = H * W;
 
-    keel::Array<keel::i32> L(N, 0, mr);
-    keel::i32 K = 0;
-    bool looksLabelled = false;
-    for (keel::usize i = 0; i < N; ++i) {
-        if (BW_or_L.elemAsDouble(i) > 1.5) { looksLabelled = true; break; }
-    }
-    if (looksLabelled) {
-        for (keel::usize i = 0; i < N; ++i) {
-            const keel::i32 v = keel::as<keel::i32>(keel::round(BW_or_L.elemAsDouble(i)));
-            L[i] = v;
-            if (v > K) K = v;
-        }
-    } else if (N > 0) {
-        auto fg = read_bw_col_major(BW_or_L, mr);
-        const auto kres = keel::image::bwlabel_2d(
-            keel::MatRef<keel::u8>(fg.as_ref(), H, W), 8,
-            keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
-        K = kres.value_or(0);
-    }
-
     auto contains = [&](const char *p) {
         for (const auto &q : propsIn) {
             if (q.equals_ignore_ascii_case(p)) return true;
@@ -458,27 +460,70 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
     const bool needIntensity = wMeanI || wMaxI || wMinI || wWCent || wPixVal;
     const bool needPixels = wPixIdx || wPixList || needIntensity;
 
-    Value sa = Value::structArray(keel::as<keel::usize>(K), 1, mr);
-    if (K == 0 || N == 0) return sa;
+    if (N == 0) {
+        return Value::structArray(0, 1, mr);
+    }
 
     keel::image::RegionPropFlags flags = keel::image::RegionPropFlags::Basic;
     if (wEllipse) flags = flags | keel::image::RegionPropFlags::Ellipse;
     if (wPerim)   flags = flags | keel::image::RegionPropFlags::Perimeter;
 
-    auto props_res = keel::image::region_props_2d(
-        keel::MatRef<keel::i32>(L.as_ref(), H, W), K, flags, mr);
-    if (!props_res.is_ok()) return sa;
-    const auto &props = *props_res;
-
-    // Collect column-major 1-based pixel indices per label (already sorted ascending).
-    keel::Array<keel::Array<keel::i64>> pixIdx(needPixels ? keel::as<keel::usize>(K) : 0);
-    if (needPixels) {
+    bool looksLabelled = false;
+    if (!BW_or_L.isLogical()) {
         for (keel::usize i = 0; i < N; ++i) {
-            const keel::i32 lab = L[i];
-            if (lab > 0 && lab <= K)
-                pixIdx[keel::as<keel::usize>(lab - 1)].push_back(keel::as<keel::i64>(i + 1));
+            if (BW_or_L.elemAsDouble(i) > 1.5) { looksLabelled = true; break; }
         }
     }
+
+    keel::Array<keel::image::RegionProps2D> props(mr);
+    keel::Array<keel::Array<keel::i64>> pixIdx;
+    if (!looksLabelled && !needPixels) {
+        auto fg = view_bw_col_major(BW_or_L, mr);
+        auto props_res = keel::image::region_props_bw_2d(
+            keel::MatRef<keel::u8>(fg.span(), H, W), 8, flags, mr);
+        if (!props_res.is_ok()) {
+            return Value::structArray(0, 1, mr);
+        }
+        props = keel::move(*props_res);
+    } else {
+        keel::Array<keel::i32> L(N, 0, mr);
+        keel::i32 K = 0;
+        if (looksLabelled) {
+            for (keel::usize i = 0; i < N; ++i) {
+                const keel::i32 v = keel::as<keel::i32>(keel::round(BW_or_L.elemAsDouble(i)));
+                L[i] = v;
+                if (v > K) K = v;
+            }
+        } else {
+            auto fg = view_bw_col_major(BW_or_L, mr);
+            const auto kres = keel::image::bwlabel_2d(
+                keel::MatRef<keel::u8>(fg.span(), H, W), 8,
+                keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
+            K = kres.value_or(0);
+        }
+        if (K == 0) {
+            return Value::structArray(0, 1, mr);
+        }
+        auto props_res = keel::image::region_props_2d(
+            keel::MatRef<keel::i32>(L.as_ref(), H, W), K, flags, mr);
+        if (!props_res.is_ok()) {
+            return Value::structArray(keel::as<keel::usize>(K), 1, mr);
+        }
+        props = keel::move(*props_res);
+        if (needPixels) {
+            pixIdx.resize(keel::as<keel::usize>(K));
+            for (keel::usize i = 0; i < N; ++i) {
+                const keel::i32 lab = L[i];
+                if (lab > 0 && lab <= K) {
+                    pixIdx[keel::as<keel::usize>(lab - 1)].push_back(keel::as<keel::i64>(i + 1));
+                }
+            }
+        }
+    }
+
+    const keel::usize K = props.size();
+    Value sa = Value::structArray(K, 1, mr);
+    if (K == 0) return sa;
 
     for (keel::usize idx = 0; idx < keel::as<keel::usize>(K); ++idx) {
         auto &el = sa.structArrayElem(idx);
@@ -574,10 +619,10 @@ Value bwdist(const Value &BW, keel::Allocator *mr)
     const keel::usize W = BW.dims().cols();
     Value out = Value::matrix(H, W, ValueType::SINGLE, mr);
     if (H == 0 || W == 0) return out;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::f64> dist(H * W, 0.0, mr);
     (void)keel::image::bwdist_euclidean_2d(
-        keel::MatRef<keel::u8>(fg.as_ref(), H, W),
+        keel::MatRef<keel::u8>(fg.span(), H, W),
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), mr);
     keel::f32 *od = out.singleDataMut();
     for (keel::usize i = 0; i < H * W; ++i) od[i] = keel::as<keel::f32>(dist[i]);
@@ -655,9 +700,9 @@ Value bwareafilt(const Value &BW, keel::f64 lo, keel::f64 hi, keel::usize n_keep
     const keel::usize W = BW.dims().cols();
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     (void)keel::image::bwareafilt_2d(
-        keel::MatRef<keel::u8>(fg.as_ref(), H, W), lo, hi, n_keep, keep_largest, conn,
+        keel::MatRef<keel::u8>(fg.span(), H, W), lo, hi, n_keep, keep_largest, conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
     return out;
 }
@@ -679,10 +724,10 @@ bwselect(const Value &BW, const Value &cols, const Value &rows, keel::i32 conn,
         scols[s] = keel::as<keel::i32>(cols.elemAsDouble(s)) - 1;
         srows[s] = keel::as<keel::i32>(rows.elemAsDouble(s)) - 1;
     }
-    auto fg = read_bw_col_major(BW, mr);
+    auto fg = view_bw_col_major(BW, mr);
     keel::u8 *od = out.logicalDataMut();
     (void)keel::image::bwselect_2d(
-        keel::MatRef<keel::u8>(fg.as_ref(), H, W), srows.as_ref(), scols.as_ref(), conn,
+        keel::MatRef<keel::u8>(fg.span(), H, W), srows.as_ref(), scols.as_ref(), conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(od, H * W), H, W), mr);
 
     keel::Array<keel::f64> idx_v(mr);
@@ -701,8 +746,8 @@ Value bweuler(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize W = BW.dims().cols();
     keel::f64 euler = 0.0;
     if (H > 0 && W > 0) {
-        auto fg = read_bw_col_major(BW, mr);
-        const auto res = keel::image::bweuler_2d(keel::MatRef<keel::u8>(fg.as_ref(), H, W), conn);
+        auto fg = view_bw_col_major(BW, mr);
+        const auto res = keel::image::bweuler_2d(keel::MatRef<keel::u8>(fg.span(), H, W), conn);
         euler = res.value_or(0.0);
     }
     return Value::scalar(euler, mr);

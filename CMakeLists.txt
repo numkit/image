@@ -150,7 +150,7 @@ if(NOT TARGET keel::image)
     FetchContent_Declare(
         keel_image
         GIT_REPOSITORY https://github.com/keelcpp/image.git
-        GIT_TAG        e9bf6f7f742912ae2b7638f82f4e6e78eb43bc9b
+        GIT_TAG        ad1d58420d44ddc45a26902b56fc198725bad413
     )
     FetchContent_MakeAvailable(keel_image)
 endif()
