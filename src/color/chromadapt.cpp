@@ -23,19 +23,19 @@ namespace {
 
 keel::image::RgbColorSpace parseColorSpace(keel::StringRef s)
 {
-    if (s.equals_ignore_ascii_case("srgb"))           return keel::image::RgbColorSpace::kSrgb;
-    if (s.equals_ignore_ascii_case("adobe-rgb-1998")) return keel::image::RgbColorSpace::kAdobeRgb1998;
-    if (s.equals_ignore_ascii_case("prophoto-rgb"))   return keel::image::RgbColorSpace::kProPhotoRgb;
-    if (s.equals_ignore_ascii_case("linear-rgb"))     return keel::image::RgbColorSpace::kLinearRgb;
+    if (s.equals_ignore_ascii_case("srgb"))           return keel::image::RgbColorSpace::Srgb;
+    if (s.equals_ignore_ascii_case("adobe-rgb-1998")) return keel::image::RgbColorSpace::AdobeRgb1998;
+    if (s.equals_ignore_ascii_case("prophoto-rgb"))   return keel::image::RgbColorSpace::ProPhotoRgb;
+    if (s.equals_ignore_ascii_case("linear-rgb"))     return keel::image::RgbColorSpace::LinearRgb;
     throw Error("chromadapt: ColorSpace must be 'srgb', 'adobe-rgb-1998', 'prophoto-rgb', or 'linear-rgb'",
                 0, 0, "chromadapt", "", "numkit:chromadapt:colorSpace");
 }
 
 keel::image::ChromAdaptMethod parseMethod(keel::StringRef s)
 {
-    if (s.equals_ignore_ascii_case("bradford")) return keel::image::ChromAdaptMethod::kBradford;
-    if (s.equals_ignore_ascii_case("vonkries")) return keel::image::ChromAdaptMethod::kVonKries;
-    if (s.equals_ignore_ascii_case("simple"))   return keel::image::ChromAdaptMethod::kSimple;
+    if (s.equals_ignore_ascii_case("bradford")) return keel::image::ChromAdaptMethod::Bradford;
+    if (s.equals_ignore_ascii_case("vonkries")) return keel::image::ChromAdaptMethod::VonKries;
+    if (s.equals_ignore_ascii_case("simple"))   return keel::image::ChromAdaptMethod::Simple;
     throw Error("chromadapt: Method must be 'bradford', 'vonkries', or 'simple'",
                 0, 0, "chromadapt", "", "numkit:chromadapt:method");
 }
@@ -76,7 +76,7 @@ Value packRgbValue(keel::ArrayRef<keel::f64> r, keel::ArrayRef<keel::f64> g,
                 break;
             }
             default: {
-                keel::copy_n(out.doubleDataMut() + off, chs[ch].data(), npix);
+                keel::copy_n(chs[ch].data(), npix, out.doubleDataMut() + off);
                 break;
             }
         }

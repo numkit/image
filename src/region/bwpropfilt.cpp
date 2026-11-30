@@ -89,37 +89,37 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
 keel::image::RegionAttr parse_region_attr(keel::StringRef attrib_lower, const Value &marker)
 {
     using A = keel::image::RegionAttr;
-    if (attrib_lower == "area")            return A::kArea;
-    if (attrib_lower == "equivdiameter")   return A::kEquivDiameter;
-    if (attrib_lower == "extent")          return A::kExtent;
-    if (attrib_lower == "majoraxislength") return A::kMajorAxisLength;
-    if (attrib_lower == "minoraxislength") return A::kMinorAxisLength;
-    if (attrib_lower == "eccentricity")    return A::kEccentricity;
-    if (attrib_lower == "orientation")     return A::kOrientation;
-    if (attrib_lower == "perimeter")       return A::kPerimeter;
-    if (attrib_lower == "perimeterold")    return A::kPerimeterOld;
-    if (attrib_lower == "circularity")     return A::kCircularity;
-    if (attrib_lower == "convexarea")      return A::kConvexArea;
-    if (attrib_lower == "solidity")        return A::kSolidity;
-    if (attrib_lower == "eulernumber")     return A::kEulerNumber;
-    if (attrib_lower == "filledarea")      return A::kFilledArea;
+    if (attrib_lower == "area")            return A::Area;
+    if (attrib_lower == "equivdiameter")   return A::EquivDiameter;
+    if (attrib_lower == "extent")          return A::Extent;
+    if (attrib_lower == "majoraxislength") return A::MajorAxisLength;
+    if (attrib_lower == "minoraxislength") return A::MinorAxisLength;
+    if (attrib_lower == "eccentricity")    return A::Eccentricity;
+    if (attrib_lower == "orientation")     return A::Orientation;
+    if (attrib_lower == "perimeter")       return A::Perimeter;
+    if (attrib_lower == "perimeterold")    return A::PerimeterOld;
+    if (attrib_lower == "circularity")     return A::Circularity;
+    if (attrib_lower == "convexarea")      return A::ConvexArea;
+    if (attrib_lower == "solidity")        return A::Solidity;
+    if (attrib_lower == "eulernumber")     return A::EulerNumber;
+    if (attrib_lower == "filledarea")      return A::FilledArea;
     if (attrib_lower == "minintensity") {
         if (marker.isEmpty())
             throw Error("bwpropfilt: MinIntensity needs a marker image",
                         0, 0, "bwpropfilt", "", "numkit:bwpropfilt:needMarker");
-        return A::kMinIntensity;
+        return A::MinIntensity;
     }
     if (attrib_lower == "maxintensity") {
         if (marker.isEmpty())
             throw Error("bwpropfilt: MaxIntensity needs a marker image",
                         0, 0, "bwpropfilt", "", "numkit:bwpropfilt:needMarker");
-        return A::kMaxIntensity;
+        return A::MaxIntensity;
     }
     if (attrib_lower == "meanintensity") {
         if (marker.isEmpty())
             throw Error("bwpropfilt: MeanIntensity needs a marker image",
                         0, 0, "bwpropfilt", "", "numkit:bwpropfilt:needMarker");
-        return A::kMeanIntensity;
+        return A::MeanIntensity;
     }
     throw Error(keel::format("bwpropfilt: unknown attribute '{}' "
                              "(supported: Area, Circularity, ConvexArea, "
@@ -177,11 +177,15 @@ Value bwpropfilt(const Value &BW, const Value &CC, const Value &marker,
         for (keel::usize i = 0; i < marker.numel(); ++i)
             marker_buf[i] = marker.elemAsDouble(i);
     }
+    const keel::usize hu = keel::as<keel::usize>(info.H);
+    const keel::usize wu = keel::as<keel::usize>(info.W);
+    const keel::MatRef<keel::f64> marker_ref = marker_buf.empty()
+                                                   ? keel::MatRef<keel::f64>{}
+                                                   : keel::MatRef<keel::f64>(marker_buf.as_ref(), hu, wu);
     keel::Array<keel::f64> vals(K, 0.0, mr);
     (void)keel::image::region_component_attrs(
         info.pixel_rows.as_ref(), info.pixel_cols.as_ref(), info.comp_offsets.as_ref(),
-        keel::as<keel::usize>(info.H), keel::as<keel::usize>(info.W), info.conn, attr,
-        marker_buf.as_ref(), vals.as_mut_ref(), mr);
+        hu, wu, info.conn, attr, marker_ref, vals.as_mut_ref(), mr);
 
     keel::Array<keel::u8> keep(K, 0, mr);
     if (keep_n > 0) {

@@ -137,7 +137,11 @@ Value ssim(const Value &A, const Value &B, keel::Allocator *mr) {
         return out;
     };
     auto Au = unit(A), Bu = unit(B);
-    return Value::scalar(keel::image::ssim(Au, Bu, H, W, 1.0, mr), mr);
+    const auto res = keel::image::ssim(
+        keel::MatRef<keel::f64>(Au.as_ref(), H, W),
+        keel::MatRef<keel::f64>(Bu.as_ref(), H, W),
+        1.0, mr);
+    return Value::scalar(res.value_or(keel::kNaN), mr);
 }
 
 Value mean2(const Value &A, keel::Allocator *mr)
@@ -556,7 +560,7 @@ Value vol_to_value(const Vol &V, keel::Allocator *mr)
     Value out = V.D == 1
         ? Value::matrix(V.H, V.W, ValueType::DOUBLE, mr)
         : Value::matrix3d(V.H, V.W, V.D, ValueType::DOUBLE, mr);
-    keel::copy_n(out.doubleDataMut(), V.v.data(), V.v.size());
+    keel::copy_n(V.v.data(), V.v.size(), out.doubleDataMut());
     return out;
 }
 

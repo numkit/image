@@ -35,7 +35,7 @@ keel::Array<keel::f64> extract_double_buf(const Value &V, keel::Allocator *mr)
     const keel::usize N = V.numel();
     keel::Array<keel::f64> buf(N, mr);
     if (V.type() == ValueType::DOUBLE) {
-        keel::copy_n(buf.data(), V.doubleData(), N);
+        keel::copy_n(V.doubleData(), N, buf.data());
     } else {
         for (keel::usize i = 0; i < N; ++i) buf[i] = V.elemAsDouble(i);
     }
@@ -60,7 +60,7 @@ Value complex_or_real_value(keel::ArrayRef<keel::c64> data, keel::usize H, keel:
         return out;
     }
     Value out = Value::matrix(H, W, ValueType::COMPLEX, mr);
-    keel::copy_n(out.complexDataMut(), data.data(), N);
+    keel::copy_n(data.data(), N, out.complexDataMut());
     return out;
 }
 
@@ -74,14 +74,15 @@ void dctmtx_argcheck(keel::f64 Nd)
 Value make_std_ellipses(keel::image::PhantomModel model, keel::Allocator *mr)
 {
     Value E = Value::matrix(10, 6, ValueType::DOUBLE, mr);
-    (void)keel::image::phantom_ellipses(model, keel::MutArrayRef<keel::f64>(E.doubleDataMut(), 60));
+    (void)keel::image::phantom_ellipses(
+        model, keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(E.doubleDataMut(), 60u), 10u, 6u));
     return E;
 }
 
 Value phantom_argcheck(const Value &model_or_E, keel::Allocator *mr)
 {
     if (model_or_E.numel() == 0) {
-        return make_std_ellipses(keel::image::PhantomModel::kModifiedSheppLogan, mr);
+        return make_std_ellipses(keel::image::PhantomModel::ModifiedSheppLogan, mr);
     }
     if (model_or_E.isChar() || model_or_E.isString()) {
         const keel::String m = model_or_E.toString();
@@ -89,9 +90,9 @@ Value phantom_argcheck(const Value &model_or_E, keel::Allocator *mr)
         lo.reserve(m.size());
         for (char c : m) lo.push_back(keel::to_ascii_lower(c));
         if (lo == "shepp-logan")
-            return make_std_ellipses(keel::image::PhantomModel::kSheppLogan, mr);
+            return make_std_ellipses(keel::image::PhantomModel::SheppLogan, mr);
         if (lo == "modified shepp-logan")
-            return make_std_ellipses(keel::image::PhantomModel::kModifiedSheppLogan, mr);
+            return make_std_ellipses(keel::image::PhantomModel::ModifiedSheppLogan, mr);
         throw Error("phantom: unknown MODEL", 0, 0, "phantom", "", "numkit:phantom:model");
     }
     if (model_or_E.dims().cols() != 6)
@@ -190,7 +191,7 @@ Value to_double_unit(const Value &I, keel::Allocator *mr)
     const keel::usize N = I.numel();
     switch (I.type()) {
         case ValueType::DOUBLE:
-            keel::copy_n(od, I.doubleData(), N); break;
+            keel::copy_n(I.doubleData(), N, od); break;
         case ValueType::SINGLE:
             for (keel::usize i = 0; i < N; ++i) od[i] = I.singleData()[i]; break;
         case ValueType::UINT8:
@@ -233,7 +234,7 @@ Value real_back_to_class(const Value &Jd, ValueType outT, keel::Allocator *mr)
     };
     switch (outT) {
         case ValueType::DOUBLE:
-            keel::copy_n(out.doubleDataMut(), src, N); break;
+            keel::copy_n(src, N, out.doubleDataMut()); break;
         case ValueType::SINGLE:
             for (keel::usize i = 0; i < N; ++i)
                 out.singleDataMut()[i] = keel::as<keel::f32>(src[i]);
@@ -320,8 +321,9 @@ Value dct2(const Value &A, keel::Allocator *mr)
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0) return out;
     auto in = extract_double_buf(A, mr);
-    (void)keel::image::dct_2d(in.as_ref(), H, W,
-                              keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), mr);
+    (void)keel::image::dct_2d(
+        keel::MatRef<keel::f64>(in.as_ref(), H, W),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W), mr);
     return out;
 }
 
@@ -332,8 +334,9 @@ Value idct2(const Value &A, keel::Allocator *mr)
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0) return out;
     auto in = extract_double_buf(A, mr);
-    (void)keel::image::idct_2d(in.as_ref(), H, W,
-                               keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), mr);
+    (void)keel::image::idct_2d(
+        keel::MatRef<keel::f64>(in.as_ref(), H, W),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W), mr);
     return out;
 }
 
@@ -343,7 +346,8 @@ Value dctmtx(keel::f64 Nd, keel::Allocator *mr)
     const keel::usize N = keel::as<keel::usize>(Nd);
     Value D = Value::matrix(N, N, ValueType::DOUBLE, mr);
     if (N == 0) return D;
-    (void)keel::image::dct_matrix(N, keel::MutArrayRef<keel::f64>(D.doubleDataMut(), N * N));
+    (void)keel::image::dct_matrix(
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(D.doubleDataMut(), N * N), N, N));
     return D;
 }
 
@@ -355,7 +359,9 @@ Value integralImage(const Value &I, keel::Allocator *mr)
     if (H == 0 || W == 0) return out;
     auto in = extract_double_buf(I, mr);
     (void)keel::image::integral_image_2d(
-        in.as_ref(), H, W, keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1)));
+        keel::MatRef<keel::f64>(in.as_ref(), H, W),
+        keel::MutMatRef<keel::f64>(
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1)), H + 1, W + 1));
     return out;
 }
 
@@ -369,8 +375,10 @@ Value integralImage3(const Value &V, keel::Allocator *mr)
     if (H == 0 || W == 0 || P == 0) return out;
     auto in = extract_double_buf(V, mr);
     (void)keel::image::integral_image_3d(
-        in.as_ref(), H, W, P,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1) * (P + 1)));
+        keel::VolRef<keel::f64>(in.as_ref(), H, W, P),
+        keel::MutVolRef<keel::f64>(
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1) * (P + 1)),
+            H + 1, W + 1, P + 1));
     return out;
 }
 
@@ -381,9 +389,13 @@ phantom(const Value &model_or_E, keel::usize n, keel::Allocator *mr)
     if (n == 0) n = 256;
     Value head = Value::matrix(n, n, ValueType::DOUBLE, mr);
     const keel::usize nE = E.dims().rows();
-    auto ed = extract_double_buf(E, mr);
-    (void)keel::image::phantom_from_ellipses(
-        ed.as_ref(), nE, n, keel::MutArrayRef<keel::f64>(head.doubleDataMut(), n * n), mr);
+    if (nE > 0) {
+        auto ed = extract_double_buf(E, mr);
+        (void)keel::image::phantom_from_ellipses(
+            keel::MatRef<keel::f64>(ed.as_ref(), nE, 6u),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(head.doubleDataMut(), n * n), n, n),
+            mr);
+    }
     return {keel::move(head), keel::move(E)};
 }
 
@@ -513,9 +525,14 @@ Value psf2otf(const Value &PSF, keel::ArrayRef<keel::usize> outsize, keel::Alloc
 {
     keel::usize inH = 0, inW = 0, outH = 0, outW = 0;
     psf2otf_argcheck(PSF, outsize, inH, inW, outH, outW);
-    auto in = extract_double_buf(PSF, mr);
-    keel::Array<keel::c64> otf(outH * outW, mr);
-    (void)keel::image::psf_to_otf(in.as_ref(), inH, inW, outH, outW, otf.as_mut_ref(), mr);
+    if (outH == 0 || outW == 0) return Value::matrix(outH, outW, ValueType::DOUBLE, mr);
+    keel::Array<keel::c64> otf(outH * outW, keel::c64{0.0, 0.0}, mr);
+    if (inH > 0 && inW > 0) {
+        auto in = extract_double_buf(PSF, mr);
+        (void)keel::image::psf_to_otf(
+            keel::MatRef<keel::f64>(in.as_ref(), inH, inW),
+            keel::MutMatRef<keel::c64>(otf.as_mut_ref(), outH, outW), mr);
+    }
     return complex_or_real_value(otf.as_ref(), outH, outW, mr);
 }
 
@@ -523,15 +540,20 @@ Value otf2psf(const Value &OTF, keel::ArrayRef<keel::usize> outsize, keel::Alloc
 {
     keel::usize inH = 0, inW = 0, outH = 0, outW = 0;
     otf2psf_argcheck(OTF, outsize, inH, inW, outH, outW);
+    if (outH == 0 || outW == 0) return Value::matrix(outH, outW, ValueType::DOUBLE, mr);
     const keel::usize inN = inH * inW;
-    keel::Array<keel::c64> in(inN, mr);
-    if (OTF.isComplex()) {
-        keel::copy_n(in.data(), OTF.complexData(), inN);
-    } else {
-        for (keel::usize i = 0; i < inN; ++i) in[i] = keel::c64{OTF.elemAsDouble(i), 0.0};
+    keel::Array<keel::c64> psf(outH * outW, keel::c64{0.0, 0.0}, mr);
+    if (inN > 0) {
+        keel::Array<keel::c64> in(inN, mr);
+        if (OTF.isComplex()) {
+            keel::copy_n(OTF.complexData(), inN, in.data());
+        } else {
+            for (keel::usize i = 0; i < inN; ++i) in[i] = keel::c64{OTF.elemAsDouble(i), 0.0};
+        }
+        (void)keel::image::otf_to_psf(
+            keel::MatRef<keel::c64>(in.as_ref(), inH, inW),
+            keel::MutMatRef<keel::c64>(psf.as_mut_ref(), outH, outW), mr);
     }
-    keel::Array<keel::c64> psf(outH * outW, mr);
-    (void)keel::image::otf_to_psf(in.as_ref(), inH, inW, outH, outW, psf.as_mut_ref(), mr);
     return complex_or_real_value(psf.as_ref(), outH, outW, mr);
 }
 
@@ -546,8 +568,10 @@ Value normxcorr2(const Value &templ, const Value &img, keel::Allocator *mr)
     auto tbuf = extract_double_buf(templ, mr);
     auto ibuf = extract_double_buf(img, mr);
     (void)keel::image::normxcorr2(
-        tbuf.as_ref(), mH, mW, ibuf.as_ref(), bH, bW,
-        keel::MutArrayRef<keel::f64>(c_out.doubleDataMut(), outH * outW), mr);
+        keel::MatRef<keel::f64>(tbuf.as_ref(), mH, mW),
+        keel::MatRef<keel::f64>(ibuf.as_ref(), bH, bW),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(c_out.doubleDataMut(), outH * outW), outH, outW),
+        mr);
     return c_out;
 }
 
@@ -557,8 +581,10 @@ Value checkerboard(keel::usize side, keel::usize M, keel::usize N, keel::Allocat
     const keel::usize W = 2 * N * side;
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0 || side == 0) return out;
-    (void)keel::image::checkerboard(side, M, N,
-                                    keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), mr);
+    (void)keel::image::checkerboard(
+        side, M, N,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
+        mr);
     return out;
 }
 
@@ -577,15 +603,21 @@ Value deconvwnr(const Value &I, const Value &PSF, keel::f64 nsr, keel::Allocator
 
     Value J = is3 ? Value::matrix3d(H, W, P, ValueType::DOUBLE, mr)
                   : Value::matrix(H, W, ValueType::DOUBLE, mr);
+    if (plane == 0 || PSFd.numel() == 0) {
+        return (inT == ValueType::DOUBLE) ? J : real_back_to_class(J, inT, mr);
+    }
     const keel::f64 su1[1] = {nsr};
     const keel::f64 sx1[1] = {1.0};
-    const keel::ArrayRef<keel::f64> psf_ref(PSFd.doubleData(), PSFd.numel());
+    const keel::MatRef<keel::f64> psf_ref(
+        keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
+        PSFd.dims().rows(), PSFd.dims().cols());
     for (keel::usize pg = 0; pg < P; ++pg) {
         (void)keel::image::deconvwnr_2d(
-            keel::ArrayRef<keel::f64>(Id.doubleData() + pg * plane, plane), H, W,
-            psf_ref, PSFd.dims().rows(), PSFd.dims().cols(),
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData() + pg * plane, plane), H, W),
+            psf_ref,
             keel::ArrayRef<keel::f64>(su1, 1), keel::ArrayRef<keel::f64>(sx1, 1),
-            keel::MutArrayRef<keel::f64>(J.doubleDataMut() + pg * plane, plane), mr);
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J.doubleDataMut() + pg * plane, plane), H, W),
+            mr);
     }
     return (inT == ValueType::DOUBLE) ? J : real_back_to_class(J, inT, mr);
 }
@@ -623,13 +655,18 @@ Value deconvwnr(const Value &I, const Value &PSF,
 
     Value J = is3 ? Value::matrix3d(H, W, P, ValueType::DOUBLE, mr)
                   : Value::matrix(H, W, ValueType::DOUBLE, mr);
-    const keel::ArrayRef<keel::f64> psf_ref(PSFd.doubleData(), PSFd.numel());
+    if (plane == 0 || PSFd.numel() == 0) {
+        return (inT == ValueType::DOUBLE) ? J : real_back_to_class(J, inT, mr);
+    }
+    const keel::MatRef<keel::f64> psf_ref(
+        keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
+        PSFd.dims().rows(), PSFd.dims().cols());
     for (keel::usize pg = 0; pg < P; ++pg) {
         (void)keel::image::deconvwnr_2d(
-            keel::ArrayRef<keel::f64>(Id.doubleData() + pg * plane, plane), H, W,
-            psf_ref, PSFd.dims().rows(), PSFd.dims().cols(),
-            su.as_ref(), sx.as_ref(),
-            keel::MutArrayRef<keel::f64>(J.doubleDataMut() + pg * plane, plane), mr);
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData() + pg * plane, plane), H, W),
+            psf_ref, su.as_ref(), sx.as_ref(),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J.doubleDataMut() + pg * plane, plane), H, W),
+            mr);
     }
     return (inT == ValueType::DOUBLE) ? J : real_back_to_class(J, inT, mr);
 }
@@ -643,10 +680,11 @@ Value edgetaper(const Value &I, const Value &PSF, keel::Allocator *mr)
     const keel::usize H = Id.dims().rows(), W = Id.dims().cols();
     Value Jd = Value::matrix(H, W, ValueType::DOUBLE, mr);
     (void)keel::image::edgetaper_2d(
-        keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W,
-        keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
-        PSFd.dims().rows(), PSFd.dims().cols(),
-        keel::MutArrayRef<keel::f64>(Jd.doubleDataMut(), H * W), mr);
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W),
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
+                                PSFd.dims().rows(), PSFd.dims().cols()),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Jd.doubleDataMut(), H * W), H, W),
+        mr);
     if (inT == ValueType::DOUBLE) return Jd;
     return real_back_to_class(Jd, inT, mr);
 }
@@ -673,26 +711,26 @@ DeconvregResult deconvreg(const Value &I, const Value &PSF,
                     0, 0, "deconvreg", "", "numkit:deconvreg:psfAllZero");
 
     Value regop_d;
-    keel::ArrayRef<keel::f64> regop_ref{};
-    keel::usize rh = 0, rw = 0;
+    keel::MatRef<keel::f64> regop_ref{};
     if (!regop.isEmpty()) {
         if (regop.dims().is3D())
             throw Error("deconvreg: REGOP must be 2-D",
                         0, 0, "deconvreg", "", "numkit:deconvreg:regop");
         regop_d = to_double_unit(regop, mr);
-        rh = regop_d.dims().rows();
-        rw = regop_d.dims().cols();
-        regop_ref = keel::ArrayRef<keel::f64>(regop_d.doubleData(), regop_d.numel());
+        regop_ref = keel::MatRef<keel::f64>(
+            keel::ArrayRef<keel::f64>(regop_d.doubleData(), regop_d.numel()),
+            regop_d.dims().rows(), regop_d.dims().cols());
     }
 
     Value Jd = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    keel::f64 lagra = 0.0;
-    (void)keel::image::deconvreg_2d(
-        keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W,
-        keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
-        PSFd.dims().rows(), PSFd.dims().cols(),
-        np, lo, hi, regop_ref, rh, rw,
-        keel::MutArrayRef<keel::f64>(Jd.doubleDataMut(), H * W), lagra, mr);
+    const auto lagra_res = keel::image::deconvreg_2d(
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W),
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
+                                PSFd.dims().rows(), PSFd.dims().cols()),
+        np, lo, hi, regop_ref,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Jd.doubleDataMut(), H * W), H, W),
+        mr);
+    const keel::f64 lagra = lagra_res.value_or(0.0);
 
     Value Jout = (inT == ValueType::DOUBLE) ? Jd : real_back_to_class(Jd, inT, mr);
     return DeconvregResult{keel::move(Jout), lagra};

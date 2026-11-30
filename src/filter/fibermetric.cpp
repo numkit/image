@@ -78,22 +78,28 @@ Value fibermetric(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
                          : Value::matrix(H, W, ValueType::DOUBLE, mr);
         keel::MutArrayRef<keel::f64> od(out.doubleDataMut(), N);
         if (is3d) {
-            (void)keel::image::fibermetric_3d(in_buf.as_ref(), H, W, D, thickness, c,
-                                              bright_polarity, od, scratch.allocator());
+            (void)keel::image::fibermetric_3d(
+                keel::VolRef<keel::f64>(in_buf.as_ref(), H, W, D), thickness, c,
+                bright_polarity, keel::MutVolRef<keel::f64>(od, H, W, D), scratch.allocator());
         } else {
-            (void)keel::image::fibermetric_2d(in_buf.as_ref(), H, W, thickness, c,
-                                              bright_polarity, od, scratch.allocator());
+            (void)keel::image::fibermetric_2d(
+                keel::MatRef<keel::f64>(in_buf.as_ref(), H, W), thickness, c,
+                bright_polarity, keel::MutMatRef<keel::f64>(od, H, W), scratch.allocator());
         }
         return out;
     }
 
     keel::Array<keel::f64> out_buf(N, 0.0, scratch.allocator());
     if (is3d) {
-        (void)keel::image::fibermetric_3d(in_buf.as_ref(), H, W, D, thickness, c,
-                                          bright_polarity, out_buf.as_mut_ref(), scratch.allocator());
+        (void)keel::image::fibermetric_3d(
+            keel::VolRef<keel::f64>(in_buf.as_ref(), H, W, D), thickness, c,
+            bright_polarity, keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), H, W, D),
+            scratch.allocator());
     } else {
-        (void)keel::image::fibermetric_2d(in_buf.as_ref(), H, W, thickness, c,
-                                          bright_polarity, out_buf.as_mut_ref(), scratch.allocator());
+        (void)keel::image::fibermetric_2d(
+            keel::MatRef<keel::f64>(in_buf.as_ref(), H, W), thickness, c,
+            bright_polarity, keel::MutMatRef<keel::f64>(out_buf.as_mut_ref(), H, W),
+            scratch.allocator());
     }
     Value out = is3d ? Value::matrix3d(H, W, D, ValueType::SINGLE, mr)
                      : Value::matrix(H, W, ValueType::SINGLE, mr);

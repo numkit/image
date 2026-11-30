@@ -95,7 +95,7 @@ Value cast_back_f32(keel::ArrayRef<keel::f32> buf, keel::usize H, keel::usize W,
     }
     Value tmp = is3D ? Value::matrix3d(H, W, P, ValueType::SINGLE, mr)
                      : Value::matrix(H, W, ValueType::SINGLE, mr);
-    keel::copy_n(tmp.singleDataMut(), buf.data(), N);
+    keel::copy_n(buf.data(), N, tmp.singleDataMut());
     if (origClass == ValueType::UINT16) return im2uint16(tmp, mr);
     return im2uint8(tmp, mr);
 }
@@ -199,18 +199,33 @@ Value imreducehaze(const Value &I, keel::f64 amount,
     t_out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     L_out = Value::matrix(1, P, ValueType::DOUBLE, mr);
 
-    const auto dm = (m == "simpledcp") ? keel::image::DehazeMethod::kSimpleDcp
-                                       : keel::image::DehazeMethod::kApproxDcp;
-    const auto dc = (ce == "global") ? keel::image::DehazeContrast::kGlobal
-                  : (ce == "boost")  ? keel::image::DehazeContrast::kBoost
-                                     : keel::image::DehazeContrast::kNone;
+    const auto dm = (m == "simpledcp") ? keel::image::DehazeMethod::SimpleDcp
+                                       : keel::image::DehazeMethod::ApproxDcp;
+    const auto dc = (ce == "global") ? keel::image::DehazeContrast::Global
+                  : (ce == "boost")  ? keel::image::DehazeContrast::Boost
+                                     : keel::image::DehazeContrast::None;
+
+    keel::image::DehazeOptionsF32 opts{};
+    opts.amount = keel::as<keel::f32>(amount);
+    opts.method = dm;
+    opts.atm_override = atm_override.as_ref();
+    opts.contrast = dc;
+    opts.boost_amount = keel::as<keel::f32>(boost_amount);
+
+    keel::Array<keel::f32> t_buf(H * W, 0.0f, scratch.allocator());
+    keel::Array<keel::f32> l_buf(P, 0.0f, scratch.allocator());
 
     (void)keel::image::dehaze(
-        in_buf.as_ref(), H, W, P, amount, dm, atm_override.as_ref(), dc, boost_amount,
-        out_buf.as_mut_ref(),
-        keel::MutArrayRef<keel::f64>(t_out.doubleDataMut(), H * W),
-        keel::MutArrayRef<keel::f64>(L_out.doubleDataMut(), P),
+        keel::VolRef<keel::f32>(in_buf.as_ref(), H, W, P), opts,
+        keel::MutVolRef<keel::f32>(out_buf.as_mut_ref(), H, W, P),
+        keel::MutMatRef<keel::f32>(t_buf.as_mut_ref(), H, W),
+        l_buf.as_mut_ref(),
         scratch.allocator());
+
+    keel::f64 *td = t_out.doubleDataMut();
+    for (keel::usize i = 0; i < H * W; ++i) td[i] = keel::as<keel::f64>(t_buf[i]);
+    keel::f64 *ld = L_out.doubleDataMut();
+    for (keel::usize p = 0; p < P; ++p) ld[p] = keel::as<keel::f64>(l_buf[p]);
 
     return cast_back_f32(out_buf.as_ref(), H, W, P, d.is3D(), origClass, mr);
 }

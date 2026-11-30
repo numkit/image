@@ -285,20 +285,20 @@ inline void copy_plane(const Value &src, keel::usize plane,
     const ValueType T = src.type();
     switch (T) {
         case ValueType::DOUBLE:
-            keel::copy_n(dst.doubleDataMut(), src.doubleData() + off, N);
+            keel::copy_n(src.doubleData() + off, N, dst.doubleDataMut());
             break;
         case ValueType::SINGLE:
-            keel::copy_n(dst.singleDataMut(), src.singleData() + off, N);
+            keel::copy_n(src.singleData() + off, N, dst.singleDataMut());
             break;
         case ValueType::UINT8:
             keel::mem_copy(dst.uint8DataMut(),
                         src.uint8Data() + off, N);
             break;
         case ValueType::UINT16:
-            keel::copy_n(dst.uint16DataMut(), src.uint16Data() + off, N);
+            keel::copy_n(src.uint16Data() + off, N, dst.uint16DataMut());
             break;
         case ValueType::INT16:
-            keel::copy_n(dst.int16DataMut(), src.int16Data() + off, N);
+            keel::copy_n(src.int16Data() + off, N, dst.int16DataMut());
             break;
         case ValueType::LOGICAL:
             keel::mem_copy(dst.logicalDataMut(),

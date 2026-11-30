@@ -103,10 +103,9 @@ Value illumwhite(const Value &A, keel::f64 P, const Value &mask,
 
     keel::Array<keel::f64> r(scratch.allocator()), g(scratch.allocator()), b(scratch.allocator());
     unpack_rgb_planes(A, npix, r, g, b);
-    keel::image::Color3 res{};
-    (void)keel::image::illumwhite_planar(r.as_ref(), g.as_ref(), b.as_ref(),
-                                         maskFlat.as_ref(), P, res, scratch.allocator());
-    return make_row3(res, mr);
+    const auto res = keel::image::illumwhite_planar(r.as_ref(), g.as_ref(), b.as_ref(),
+                                                    maskFlat.as_ref(), P, scratch.allocator());
+    return make_row3(res.value_or(keel::image::Color3{}), mr);
 }
 
 Value illumgray_impl(const Value &A, keel::ArrayRef<keel::f64> P,
@@ -151,11 +150,10 @@ Value illumgray_impl(const Value &A, keel::ArrayRef<keel::f64> P,
 
     keel::Array<keel::f64> r(scratch.allocator()), g(scratch.allocator()), b(scratch.allocator());
     unpack_rgb_planes(A, npix, r, g, b);
-    keel::image::Color3 res{};
-    (void)keel::image::illumgray_planar(r.as_ref(), g.as_ref(), b.as_ref(),
-                                        maskFlat.as_ref(), p_lo, p_hi, norm_exp,
-                                        res, scratch.allocator());
-    return make_row3(res, mr);
+    const auto res = keel::image::illumgray_planar(r.as_ref(), g.as_ref(), b.as_ref(),
+                                                   maskFlat.as_ref(), p_lo, p_hi, norm_exp,
+                                                   scratch.allocator());
+    return make_row3(res.value_or(keel::image::Color3{}), mr);
 }
 
 Value illumgray(const Value &A, keel::ArrayRef<keel::f64> P,
@@ -185,13 +183,12 @@ Value illumpca(const Value &A, keel::f64 P, const Value &mask,
 
     keel::Array<keel::f64> r(scratch.allocator()), g(scratch.allocator()), b(scratch.allocator());
     unpack_rgb_planes(A, npix, r, g, b);
-    keel::image::Color3 res{};
-    const auto st = keel::image::illumpca_planar(r.as_ref(), g.as_ref(), b.as_ref(),
-                                                 maskFlat.as_ref(), P, res, scratch.allocator());
-    if (st != keel::image::ImageStatus::kOk)
+    const auto res = keel::image::illumpca_planar(r.as_ref(), g.as_ref(), b.as_ref(),
+                                                  maskFlat.as_ref(), P, scratch.allocator());
+    if (!res.is_ok())
         throw Error("illumpca: image contains Inf or NaN",
                     0, 0, "illumpca", "", "numkit:illumpca:nonfinite");
-    return make_row3(res, mr);
+    return make_row3(*res, mr);
 }
 
 Value imcolordiff(const Value &I1, const Value &I2,
@@ -247,8 +244,8 @@ Value imcolordiff(const Value &I1, const Value &I2,
     unpack_rgb_planes(B, N, l2, a2, b2);
 
     keel::Array<keel::f64> diff(N, 0.0, scratch.allocator());
-    const auto std_enum = is_2000 ? keel::image::ColorDiffStandard::kCiede2000
-                                  : keel::image::ColorDiffStandard::kCie94;
+    const auto std_enum = is_2000 ? keel::image::ColorDiffStandard::Ciede2000
+                                  : keel::image::ColorDiffStandard::Cie94;
     (void)keel::image::colordiff_lab_planar(l1.as_ref(), a1.as_ref(), b1.as_ref(),
                                             l2.as_ref(), a2.as_ref(), b2.as_ref(),
                                             std_enum, kL, kC, kH, K1, K2, diff.as_mut_ref());

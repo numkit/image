@@ -159,7 +159,7 @@ Value rgb2lightness(const Value &RGB, keel::Allocator *mr)
     // Page 0 of column-major H×W×3 = first H*W elements.
     keel::f32 *dst = out.singleDataMut();
     if (lab.type() == ValueType::SINGLE) {
-        keel::copy_n(dst, lab.singleData(), H * W);
+        keel::copy_n(lab.singleData(), H * W, dst);
     } else if (lab.type() == ValueType::DOUBLE) {
         const keel::f64 *src = lab.doubleData();
         for (keel::usize i = 0; i < H * W; ++i) dst[i] = keel::as<keel::f32>(src[i]);
@@ -308,15 +308,17 @@ cmunique_core(keel::Array<keel::f64> &c, keel::usize H, keel::usize W,
     const keel::usize N = c.size();
     keel::Array<keel::usize> idx_in(N, mr), idx_out(N, mr);
     for (keel::usize i = 0; i < N; ++i) idx_in[i] = keel::as<keel::usize>(c[i]) - 1;
-    keel::Array<keel::f64> out_r(mr), out_g(mr), out_b(mr);
-    (void)keel::image::colormap_unique(
+    auto cmap_res = keel::image::colormap_unique(
         idx_in.as_ref(),
         keel::ArrayRef<keel::f64>(map_in.data(), M),
         keel::ArrayRef<keel::f64>(map_in.data() + M, M),
         keel::ArrayRef<keel::f64>(map_in.data() + 2 * M, M),
-        idx_out.as_mut_ref(), out_r, out_g, out_b, mr);
+        idx_out.as_mut_ref(), mr);
+    keel::image::PlanarColormap cmap_u = cmap_res.is_ok()
+                                             ? keel::move(*cmap_res)
+                                             : keel::image::PlanarColormap(mr);
 
-    const keel::usize nmap2 = out_r.size();
+    const keel::usize nmap2 = cmap_u.r.size();
     keel::usize max_c = 0;
     for (keel::usize i = 0; i < N; ++i) if (idx_out[i] + 1 > max_c) max_c = idx_out[i] + 1;
     const bool to_uint8 = (max_c <= 256);
@@ -334,9 +336,9 @@ cmunique_core(keel::Array<keel::f64> &c, keel::usize H, keel::usize W,
     Value newmap = Value::matrix(nmap2, 3, ValueType::DOUBLE, mr);
     keel::f64 *np = newmap.doubleDataMut();
     if (nmap2 > 0) {
-        keel::copy_n(np,             out_r.data(), nmap2);
-        keel::copy_n(np + nmap2,     out_g.data(), nmap2);
-        keel::copy_n(np + 2 * nmap2, out_b.data(), nmap2);
+        keel::copy_n(cmap_u.r.data(), nmap2, np);
+        keel::copy_n(cmap_u.g.data(), nmap2, np + nmap2);
+        keel::copy_n(cmap_u.b.data(), nmap2, np + 2 * nmap2);
     }
     return {keel::move(Y), keel::move(newmap)};
 }
@@ -485,10 +487,10 @@ keel::image::WideColorSpace parse_wide_cs(keel::i32 bits_per_sample, keel::Strin
     if (bits_per_sample != 10 && bits_per_sample != 12)
         throw Error(keel::format("{}: bits_per_sample must be 10 or 12", fn),
                     0, 0, fn, "", "numkit:rgbwide2xyz:bps");
-    if (is_bt2020) return keel::image::WideColorSpace::kBt2020;
+    if (is_bt2020) return keel::image::WideColorSpace::Bt2020;
     return linearization.equals_ignore_ascii_case("hlg")
-               ? keel::image::WideColorSpace::kBt2100Hlg
-               : keel::image::WideColorSpace::kBt2100Pq;
+               ? keel::image::WideColorSpace::Bt2100Hlg
+               : keel::image::WideColorSpace::Bt2100Pq;
 }
 
 } // namespace
@@ -1424,20 +1426,18 @@ Value greedy_graph_coloring(const Value &L_in, const Value &cmap, keel::Allocato
     for (keel::usize i = 0; i < H * W; ++i)
         labs[i] = keel::as<keel::i32>(L_in.elemAsDouble(i));
     const keel::f64 *cd = cmap.doubleData();
-    keel::Array<keel::f64> out_r(mr), out_g(mr), out_b(mr);
-    (void)keel::image::greedy_graph_coloring_2d(
-        labs.as_ref(), H, W,
+    auto res = keel::image::greedy_graph_coloring_2d(
+        keel::MatRef<keel::i32>(labs.as_ref(), H, W),
         keel::ArrayRef<keel::f64>(cd, N),
         keel::ArrayRef<keel::f64>(cd + N, N),
-        keel::ArrayRef<keel::f64>(cd + 2 * N, N),
-        out_r, out_g, out_b, mr);
+        keel::ArrayRef<keel::f64>(cd + 2 * N, N), mr);
 
     Value out = Value::matrix(N, 3, ValueType::DOUBLE, mr);
     keel::f64 *od = out.doubleDataMut();
-    if (N > 0) {
-        keel::copy_n(od,         out_r.data(), N);
-        keel::copy_n(od + N,     out_g.data(), N);
-        keel::copy_n(od + 2 * N, out_b.data(), N);
+    if (res.is_ok() && N > 0) {
+        keel::copy_n(res->r.data(), N, od);
+        keel::copy_n(res->g.data(), N, od + N);
+        keel::copy_n(res->b.data(), N, od + 2 * N);
     }
     return out;
 }

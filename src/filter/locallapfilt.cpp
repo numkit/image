@@ -88,7 +88,7 @@ void writeSinglePlaneTo(Value &out, keel::usize page, keel::ArrayRef<keel::f32> 
             break;
         }
         case ValueType::SINGLE: {
-            keel::copy_n(out.singleDataMut() + off, plane.data(), N);
+            keel::copy_n(plane.data(), N, out.singleDataMut() + off);
             break;
         }
         default: {
@@ -147,9 +147,10 @@ Value locallapfilt(const Value &I, keel::f64 sigma, keel::f64 alpha, keel::f64 b
     if (isGray) {
         const auto in_p = readSinglePlane(I, 0, scratch.allocator());
         keel::Array<keel::f32> out_p(N, 0.0f, scratch.allocator());
-        (void)keel::image::local_laplacian_gray(in_p.as_ref(), H, W, fsigma, falpha, fbeta,
-                                                num_intensity_levels, out_p.as_mut_ref(),
-                                                scratch.allocator());
+        (void)keel::image::local_laplacian_gray(
+            keel::MatRef<keel::f32>(in_p.as_ref(), H, W), fsigma, falpha, fbeta,
+            num_intensity_levels, keel::MutMatRef<keel::f32>(out_p.as_mut_ref(), H, W),
+            scratch.allocator());
         Value out = Value::matrix(H, W, outClass, mr);
         writeSinglePlaneTo(out, 0, out_p.as_ref(), outClass);
         return out;
@@ -161,11 +162,15 @@ Value locallapfilt(const Value &I, keel::f64 sigma, keel::f64 alpha, keel::f64 b
     keel::Array<keel::f32> out_r(N, 0.0f, scratch.allocator());
     keel::Array<keel::f32> out_g(N, 0.0f, scratch.allocator());
     keel::Array<keel::f32> out_b(N, 0.0f, scratch.allocator());
-    (void)keel::image::local_laplacian_rgb(in_r.as_ref(), in_g.as_ref(), in_b.as_ref(), H, W,
-                                           fsigma, falpha, fbeta, num_intensity_levels,
-                                           process_luminance, out_r.as_mut_ref(),
-                                           out_g.as_mut_ref(), out_b.as_mut_ref(),
-                                           scratch.allocator());
+    (void)keel::image::local_laplacian_rgb(
+        keel::MatRef<keel::f32>(in_r.as_ref(), H, W),
+        keel::MatRef<keel::f32>(in_g.as_ref(), H, W),
+        keel::MatRef<keel::f32>(in_b.as_ref(), H, W),
+        fsigma, falpha, fbeta, num_intensity_levels, process_luminance,
+        keel::MutMatRef<keel::f32>(out_r.as_mut_ref(), H, W),
+        keel::MutMatRef<keel::f32>(out_g.as_mut_ref(), H, W),
+        keel::MutMatRef<keel::f32>(out_b.as_mut_ref(), H, W),
+        scratch.allocator());
     Value out = Value::matrix3d(H, W, 3, outClass, mr);
     writeSinglePlaneTo(out, 0, out_r.as_ref(), outClass);
     writeSinglePlaneTo(out, 1, out_g.as_ref(), outClass);

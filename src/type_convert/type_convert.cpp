@@ -322,16 +322,20 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
 
     if (x.type() == ValueType::UINT8) {
         const keel::u8 *R = x.uint8Data();
-        (void)keel::image::rgb_to_gray_u8_planar(
-            {R, plane}, {R + plane, plane}, {R + 2 * plane, plane},
-            {out.uint8DataMut(), plane});
+        (void)keel::image::rgb_to_gray_planar(
+            keel::ArrayRef<keel::u8>(R, plane),
+            keel::ArrayRef<keel::u8>(R + plane, plane),
+            keel::ArrayRef<keel::u8>(R + 2 * plane, plane),
+            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), plane));
         return out;
     }
     if (x.type() == ValueType::DOUBLE) {
         const keel::f64 *R = x.doubleData();
         (void)keel::image::rgb_to_gray_planar(
-            {R, plane}, {R + plane, plane}, {R + 2 * plane, plane},
-            {out.doubleDataMut(), plane});
+            keel::ArrayRef<keel::f64>(R, plane),
+            keel::ArrayRef<keel::f64>(R + plane, plane),
+            keel::ArrayRef<keel::f64>(R + 2 * plane, plane),
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), plane));
         return out;
     }
 

@@ -37,10 +37,12 @@ Value graycomatrix(const Value &I, keel::i32 numLevels, keel::i32 offR, keel::i3
     for (keel::usize i = 0; i < R * C; ++i) img[i] = I.elemAsDouble(i);
 
     Value G = Value::matrix(nl, nl, ValueType::DOUBLE, mr);
-    (void)keel::image::graycomatrix(img.as_ref(), R, C, numLevels, offR, offC, gLow, gHigh,
-                                    symmetric,
-                                    keel::MutArrayRef<keel::f64>(G.doubleDataMut(), nl * nl),
-                                    scratch.allocator());
+    if (R == 0 || C == 0) return G;
+    (void)keel::image::graycomatrix(
+        keel::MatRef<keel::f64>(img.as_ref(), R, C), numLevels, offR, offC, gLow, gHigh,
+        symmetric,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(G.doubleDataMut(), nl * nl), nl, nl),
+        scratch.allocator());
     return G;
 }
 
@@ -56,11 +58,11 @@ Value graycoprops(const Value &G, keel::Allocator *mr)
     keel::Array<keel::f64> gv(L * L, 0.0, scratch.allocator());
     for (keel::usize i = 0; i < L * L; ++i) gv[i] = G.elemAsDouble(i);
 
-    keel::image::GlcmProps props;
-    const auto st = keel::image::graycoprops(gv.as_ref(), L, props);
-    if (st != keel::image::ImageStatus::kOk)
+    const auto props_res = keel::image::graycoprops(keel::MatRef<keel::f64>(gv.as_ref(), L, L));
+    if (!props_res.is_ok())
         throw Error("graycoprops: GLCM has zero total mass",
                     0, 0, "graycoprops", "", "numkit:graycoprops:zeroSum");
+    const auto &props = *props_res;
 
     Value out = Value::structure();
     out.field("Contrast")    = Value::scalar(props.contrast, mr);

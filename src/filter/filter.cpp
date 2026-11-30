@@ -29,12 +29,12 @@ namespace {
 inline keel::image::PadMode to_keel_pad(PadMode m) noexcept
 {
     switch (m) {
-        case PadMode::Constant:  return keel::image::PadMode::kConstant;
-        case PadMode::Replicate: return keel::image::PadMode::kReplicate;
-        case PadMode::Symmetric: return keel::image::PadMode::kSymmetric;
-        case PadMode::Circular:  return keel::image::PadMode::kCircular;
+        case PadMode::Constant:  return keel::image::PadMode::Constant;
+        case PadMode::Replicate: return keel::image::PadMode::Replicate;
+        case PadMode::Symmetric: return keel::image::PadMode::Symmetric;
+        case PadMode::Circular:  return keel::image::PadMode::Circular;
     }
-    return keel::image::PadMode::kConstant;
+    return keel::image::PadMode::Constant;
 }
 
 Value mat_double(keel::ArrayRef<keel::f64> v, keel::usize rows, keel::usize cols,
@@ -42,7 +42,7 @@ Value mat_double(keel::ArrayRef<keel::f64> v, keel::usize rows, keel::usize cols
 {
     Value out = Value::matrix(rows, cols, ValueType::DOUBLE, mr);
     if (!v.empty())
-        keel::copy_n(out.doubleDataMut(), v.data(), v.size());
+        keel::copy_n(v.data(), v.size(), out.doubleDataMut());
     return out;
 }
 
@@ -222,10 +222,10 @@ keel::image::PadMode modefilt_argcheck(const Value &A, keel::i32 fH, keel::i32 f
         throw Error("modefilt: filter size must be odd",
                     0, 0, "modefilt", "", "numkit:modefilt:notOdd");
 
-    keel::image::PadMode pm = keel::image::PadMode::kSymmetric;
-    if (padopt.empty() || padopt == "symmetric") pm = keel::image::PadMode::kSymmetric;
-    else if (padopt == "replicate")              pm = keel::image::PadMode::kReplicate;
-    else if (padopt == "zeros" || padopt == "zero") pm = keel::image::PadMode::kConstant;
+    keel::image::PadMode pm = keel::image::PadMode::Symmetric;
+    if (padopt.empty() || padopt == "symmetric") pm = keel::image::PadMode::Symmetric;
+    else if (padopt == "replicate")              pm = keel::image::PadMode::Replicate;
+    else if (padopt == "zeros" || padopt == "zero") pm = keel::image::PadMode::Constant;
     else throw Error("modefilt: padopt must be 'symmetric', 'replicate', or 'zeros'",
                      0, 0, "modefilt", "", "numkit:modefilt:badPad");
 
@@ -580,23 +580,40 @@ Value padarray(const Value &x, keel::ArrayRef<keel::i32> padsize, PadMode mode,
                           : Value::matrix3d(H2, W2, P2, x.type(), mr);
     if (H2 == 0 || W2 == 0 || P2 == 0) return out;
 
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize n_in = H * W * P;
     const keel::usize n_out = H2 * W2 * P2;
+    if (n_in == 0) {
+        if (mode == PadMode::Constant && pad_value != 0.0) {
+            if (x.type() == ValueType::DOUBLE) {
+                keel::fill(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n_out), pad_value);
+            } else {
+                for (keel::usize i = 0; i < n_out; ++i)
+                    store_classed(out, i, pad_value, x.type());
+            }
+        }
+        return out;
+    }
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> src_f(n_in, scratch.allocator());
     for (keel::usize i = 0; i < n_in; ++i)
         src_f[i] = x.elemAsDouble(i);
 
     if (x.type() == ValueType::DOUBLE) {
-        (void)keel::image::padarray_f64(src_f.as_ref(), H, W, P, prR, poR, prC, poC, prP, poP,
-                                        to_keel_pad(mode), pad_value,
-                                        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n_out));
+        (void)keel::image::padarray(
+            keel::VolRef<keel::f64>(src_f.as_ref(), H, W, P),
+            prR, poR, prC, poC, prP, poP,
+            to_keel_pad(mode), pad_value,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n_out), H2, W2, P2));
         return out;
     }
 
     keel::Array<keel::f64> dst_f(n_out, scratch.allocator());
-    (void)keel::image::padarray_f64(src_f.as_ref(), H, W, P, prR, poR, prC, poC, prP, poP,
-                                    to_keel_pad(mode), pad_value, dst_f.as_mut_ref());
+    (void)keel::image::padarray(
+        keel::VolRef<keel::f64>(src_f.as_ref(), H, W, P),
+        prR, poR, prC, poC, prP, poP,
+        to_keel_pad(mode), pad_value,
+        keel::MutVolRef<keel::f64>(dst_f.as_mut_ref(), H2, W2, P2));
     for (keel::usize i = 0; i < n_out; ++i)
         store_classed(out, i, dst_f[i], x.type());
     return out;
@@ -606,12 +623,12 @@ Value fspecial(keel::StringRef type, keel::ArrayRef<keel::f64> params, keel::All
 {
     fspecial_argcheck(type);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::image::Kernel2D k{};
+    keel::Result<keel::image::Kernel2D> kr = keel::ErrorCode::InvalidArgument;
 
     if (type == "average") {
         const keel::i32 rows = params.size() >= 1 ? keel::as<keel::i32>(params[0]) : 3;
         const keel::i32 cols = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : rows;
-        (void)keel::image::fspecial_average(rows, cols, k, scratch.allocator());
+        kr = keel::image::fspecial_average(rows, cols, scratch.allocator());
     } else if (type == "gaussian") {
         const keel::i32 rows = params.size() >= 1 ? keel::as<keel::i32>(params[0]) : 3;
         const keel::i32 cols = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : rows;
@@ -619,37 +636,38 @@ Value fspecial(keel::StringRef type, keel::ArrayRef<keel::f64> params, keel::All
         if (sigma <= 0.0)
             throw Error("fspecial: sigma must be positive",
                         0, 0, "fspecial", "", "numkit:fspecial:sigma");
-        (void)keel::image::fspecial_gaussian(rows, cols, sigma, k, scratch.allocator());
+        kr = keel::image::fspecial_gaussian(rows, cols, sigma, scratch.allocator());
     } else if (type == "laplacian") {
         const keel::f64 alpha = params.size() >= 1 ? params[0] : 0.2;
-        (void)keel::image::fspecial_laplacian(alpha, k, scratch.allocator());
+        kr = keel::image::fspecial_laplacian(alpha, scratch.allocator());
     } else if (type == "log") {
         const keel::i32 rows = params.size() >= 1 ? keel::as<keel::i32>(params[0]) : 5;
         const keel::i32 cols = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : rows;
         const keel::f64 sigma = params.size() >= 3 ? params[2] : 0.5;
-        (void)keel::image::fspecial_log(rows, cols, sigma, k, scratch.allocator());
+        kr = keel::image::fspecial_log(rows, cols, sigma, scratch.allocator());
     } else if (type == "sobel") {
-        (void)keel::image::fspecial_sobel(k, scratch.allocator());
+        kr = keel::image::fspecial_sobel(scratch.allocator());
     } else if (type == "prewitt") {
-        (void)keel::image::fspecial_prewitt(k, scratch.allocator());
+        kr = keel::image::fspecial_prewitt(scratch.allocator());
     } else if (type == "disk") {
         const keel::f64 radius = params.size() >= 1 ? params[0] : 5.0;
         if (radius <= 0.0)
             throw Error("fspecial: radius must be positive",
                         0, 0, "fspecial", "", "numkit:fspecial:radius");
-        (void)keel::image::fspecial_disk(radius, k, scratch.allocator());
+        kr = keel::image::fspecial_disk(radius, scratch.allocator());
     } else if (type == "unsharp") {
         const keel::f64 alpha = params.size() >= 1 ? params[0] : 0.2;
         if (!(alpha >= 0.0 && alpha <= 1.0))
             throw Error("fspecial: unsharp alpha must be in [0, 1]",
                         0, 0, "fspecial", "", "numkit:fspecial:alpha");
-        (void)keel::image::fspecial_unsharp(alpha, k, scratch.allocator());
+        kr = keel::image::fspecial_unsharp(alpha, scratch.allocator());
     } else if (type == "motion") {
         const keel::f64 len   = params.size() >= 1 ? params[0] : 9.0;
         const keel::f64 theta = params.size() >= 2 ? params[1] : 0.0;
-        (void)keel::image::fspecial_motion(len, theta, k, scratch.allocator());
+        kr = keel::image::fspecial_motion(len, theta, scratch.allocator());
     }
-    return mat_double(k.data_col_major.as_ref(), k.rows, k.cols, mr);
+    if (!kr.is_ok()) return Value::matrix(0, 0, ValueType::DOUBLE, mr);
+    return mat_double(kr->data.as_ref(), kr->rows, kr->cols, mr);
 }
 
 Value imfilter(const Value &I, const Value &h, PadMode boundary, keel::f64 pad_value, bool full,
@@ -711,18 +729,25 @@ Value imfilter(const Value &I, const Value &h, PadMode boundary, keel::f64 pad_v
     const keel::usize outW = full ? (W + kW - 1) : W;
 
     Value out = Value::matrix(outH, outW, I.type(), mr);
-    if (outH == 0 || outW == 0) return out;
+    if (outH == 0 || outW == 0 || H == 0 || W == 0 || kH == 0 || kW == 0) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> kbuf(kH * kW, scratch.allocator());
     for (keel::usize i = 0; i < kH * kW; ++i)
         kbuf[i] = h.elemAsDouble(i);
 
+    keel::image::ImfilterOptions opts{};
+    opts.boundary = to_keel_pad(boundary);
+    opts.pad_value = pad_value;
+    opts.full = full;
+    opts.flip_kernel = flip_kernel;
+    const keel::MatRef<keel::f64> kref(kbuf.as_ref(), kH, kW);
+
     if (I.type() == ValueType::DOUBLE) {
         (void)keel::image::imfilter_2d(
-            keel::ArrayRef<keel::f64>(I.doubleData(), H * W), H, W,
-            kbuf.as_ref(), kH, kW, to_keel_pad(boundary), pad_value, full, flip_kernel,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW));
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), H * W), H, W),
+            kref, opts,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW), outH, outW));
         return out;
     }
 
@@ -730,9 +755,9 @@ Value imfilter(const Value &I, const Value &h, PadMode boundary, keel::f64 pad_v
     for (keel::usize i = 0; i < H * W; ++i)
         src_f[i] = I.elemAsDouble(i);
     keel::Array<keel::f64> dst_f(outH * outW, scratch.allocator());
-    (void)keel::image::imfilter_2d(src_f.as_ref(), H, W, kbuf.as_ref(), kH, kW,
-                                   to_keel_pad(boundary), pad_value, full, flip_kernel,
-                                   dst_f.as_mut_ref());
+    (void)keel::image::imfilter_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), kref, opts,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), outH, outW));
     for (keel::usize i = 0; i < outH * outW; ++i)
         store_classed(out, i, dst_f[i], I.type());
     return out;
@@ -762,8 +787,10 @@ Value imgaussfilt(const Value &I, keel::f64 sigma, keel::i32 filter_size, keel::
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (I.type() == ValueType::DOUBLE) {
         (void)keel::image::gaussian_filter_2d(
-            keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W, sigma, filter_size, false,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W),
+            sigma, filter_size, false,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
@@ -771,8 +798,9 @@ Value imgaussfilt(const Value &I, keel::f64 sigma, keel::i32 filter_size, keel::
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = I.elemAsDouble(i);
-    (void)keel::image::gaussian_filter_2d(src_f.as_ref(), H, W, sigma, filter_size, false,
-                                          dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::gaussian_filter_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), sigma, filter_size, false,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
     return out;
@@ -798,15 +826,17 @@ Value imboxfilt(const Value &I, keel::i32 filter_size, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (I.type() == ValueType::UINT8) {
-        (void)keel::image::box_filter_2d_u8_replicate(
-            keel::ArrayRef<keel::u8>(I.uint8Data(), N), H, W, filter_size,
-            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N), scratch.allocator());
+        (void)keel::image::box_filter_2d_replicate(
+            keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(I.uint8Data(), N), H, W), filter_size,
+            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
     if (I.type() == ValueType::DOUBLE) {
         (void)keel::image::box_filter_2d_replicate(
-            keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W, filter_size,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W), filter_size,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
@@ -814,8 +844,9 @@ Value imboxfilt(const Value &I, keel::i32 filter_size, keel::Allocator *mr)
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = I.elemAsDouble(i);
-    (void)keel::image::box_filter_2d_replicate(src_f.as_ref(), H, W, filter_size,
-                                               dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::box_filter_2d_replicate(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), filter_size,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
     return out;
@@ -834,6 +865,7 @@ Value integralBoxFilter(const Value &I, keel::i32 fH, keel::i32 fW, keel::f64 no
 
     Value out = (C == 1) ? Value::matrix(outH, outW, ValueType::DOUBLE, mr)
                          : Value::matrix3d(outH, outW, C, ValueType::DOUBLE, mr);
+    if (outH == 0 || outW == 0 || C == 0) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize inN = H1 * W1 * C;
@@ -842,8 +874,8 @@ Value integralBoxFilter(const Value &I, keel::i32 fH, keel::i32 fW, keel::f64 no
         sat[i] = I.elemAsDouble(i);
 
     (void)keel::image::integral_box_filter_2d(
-        sat.as_ref(), H1, W1, C, fH, fW, normFactor,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW * C));
+        keel::VolRef<keel::f64>(sat.as_ref(), H1, W1, C), fH, fW, normFactor,
+        keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW * C), outH, outW, C));
     return out;
 }
 
@@ -861,6 +893,7 @@ Value integralBoxFilter3(const Value &I, keel::i32 fH, keel::i32 fW, keel::i32 f
 
     Value out = (outD > 1) ? Value::matrix3d(outH, outW, outD, ValueType::DOUBLE, mr)
                            : Value::matrix(outH, outW, ValueType::DOUBLE, mr);
+    if (outH == 0 || outW == 0 || outD == 0) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize inN = H1 * W1 * D1;
@@ -869,8 +902,8 @@ Value integralBoxFilter3(const Value &I, keel::i32 fH, keel::i32 fW, keel::i32 f
         sat[i] = I.elemAsDouble(i);
 
     (void)keel::image::integral_box_filter_3d(
-        sat.as_ref(), H1, W1, D1, fH, fW, fP, normFactor,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW * outD));
+        keel::VolRef<keel::f64>(sat.as_ref(), H1, W1, D1), fH, fW, fP, normFactor,
+        keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW * outD), outH, outW, outD));
     return out;
 }
 
@@ -893,8 +926,9 @@ static Value modefilt_impl(const Value &A, keel::i32 fH, keel::i32 fW, keel::i32
     if (vt == ValueType::UINT8 || vt == ValueType::LOGICAL) {
         const keel::u8 *src = (vt == ValueType::UINT8) ? A.uint8Data() : A.logicalData();
         keel::u8 *dst = (vt == ValueType::UINT8) ? out.uint8DataMut() : out.logicalDataMut();
-        (void)keel::image::modefilt_u8(keel::ArrayRef<keel::u8>(src, N), H, W, D, fH, fW, fD, pm,
-                                       keel::MutArrayRef<keel::u8>(dst, N));
+        (void)keel::image::modefilt(
+            keel::VolRef<keel::u8>(keel::ArrayRef<keel::u8>(src, N), H, W, D), fH, fW, fD, pm,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(dst, N), H, W, D));
         if (vt == ValueType::LOGICAL) {
             for (keel::usize i = 0; i < N; ++i) dst[i] = dst[i] ? 1u : 0u;
         }
@@ -906,8 +940,10 @@ static Value modefilt_impl(const Value &A, keel::i32 fH, keel::i32 fW, keel::i32
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = A.elemAsDouble(i);
-    (void)keel::image::modefilt_f64(src_f.as_ref(), H, W, D, fH, fW, fD, pm, dst_f.as_mut_ref(),
-                                    scratch.allocator());
+    (void)keel::image::modefilt(
+        keel::VolRef<keel::f64>(src_f.as_ref(), H, W, D), fH, fW, fD, pm,
+        keel::MutVolRef<keel::f64>(dst_f.as_mut_ref(), H, W, D),
+        scratch.allocator());
 
     for (keel::usize i = 0; i < N; ++i) {
         const keel::f64 v = dst_f[i];
@@ -953,15 +989,17 @@ Value medfilt2(const Value &I, keel::i32 rows, keel::i32 cols, keel::Allocator *
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (I.type() == ValueType::UINT8) {
-        (void)keel::image::medfilt2_u8(keel::ArrayRef<keel::u8>(I.uint8Data(), N), H, W, rows,
-                                       cols, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N),
-                                       scratch.allocator());
+        (void)keel::image::medfilt2(
+            keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(I.uint8Data(), N), H, W), rows, cols,
+            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
     if (I.type() == ValueType::DOUBLE) {
-        (void)keel::image::medfilt2_f64(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W, rows,
-                                        cols, keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N),
-                                        scratch.allocator());
+        (void)keel::image::medfilt2(
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W), rows, cols,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
@@ -969,8 +1007,10 @@ Value medfilt2(const Value &I, keel::i32 rows, keel::i32 cols, keel::Allocator *
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = I.elemAsDouble(i);
-    (void)keel::image::medfilt2_f64(src_f.as_ref(), H, W, rows, cols, dst_f.as_mut_ref(),
-                                    scratch.allocator());
+    (void)keel::image::medfilt2(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), rows, cols,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W),
+        scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
     return out;
@@ -988,10 +1028,11 @@ Value imsharpen(const Value &I, keel::f64 radius, keel::f64 amount, keel::f64 th
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (I.type() == ValueType::DOUBLE && !I.isComplex()) {
-        (void)keel::image::imsharpen_2d(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W, radius,
-                                        amount, threshold,
-                                        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N),
-                                        scratch.allocator());
+        (void)keel::image::imsharpen_2d(
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W), radius,
+            amount, threshold,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
@@ -999,8 +1040,9 @@ Value imsharpen(const Value &I, keel::f64 radius, keel::f64 amount, keel::f64 th
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = I.elemAsDouble(i);
-    (void)keel::image::imsharpen_2d(src_f.as_ref(), H, W, radius, amount, threshold,
-                                    dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::imsharpen_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), radius, amount, threshold,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
     return out;
@@ -1081,8 +1123,10 @@ Value imbilatfilt(const Value &I, keel::f64 degreeOfSmoothing, keel::f64 spatial
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (I.type() == ValueType::DOUBLE) {
         (void)keel::image::imbilatfilt_2d(
-            keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W, degreeOfSmoothing, spatialSigma,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W),
+            degreeOfSmoothing, spatialSigma,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
@@ -1090,8 +1134,9 @@ Value imbilatfilt(const Value &I, keel::f64 degreeOfSmoothing, keel::f64 spatial
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = I.elemAsDouble(i);
-    (void)keel::image::imbilatfilt_2d(src_f.as_ref(), H, W, degreeOfSmoothing, spatialSigma,
-                                      dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::imbilatfilt_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), degreeOfSmoothing, spatialSigma,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
     return out;
@@ -1118,11 +1163,11 @@ Value col2im(const Value &B, keel::i32 m, keel::i32 n, keel::i32 mm, keel::i32 n
         Value A = Value::matrix(Hp, Wp, T, mr);
         const keel::usize N = Hp * Wp;
         switch (T) {
-            case ValueType::DOUBLE:  keel::copy_n(A.doubleDataMut(), B.doubleData(), N); break;
-            case ValueType::SINGLE:  keel::copy_n(A.singleDataMut(), B.singleData(), N); break;
+            case ValueType::DOUBLE:  keel::copy_n(B.doubleData(), N, A.doubleDataMut()); break;
+            case ValueType::SINGLE:  keel::copy_n(B.singleData(), N, A.singleDataMut()); break;
             case ValueType::UINT8:   keel::mem_copy(A.uint8DataMut(), B.uint8Data(), N); break;
-            case ValueType::UINT16:  keel::copy_n(A.uint16DataMut(), B.uint16Data(), N); break;
-            case ValueType::INT16:   keel::copy_n(A.int16DataMut(), B.int16Data(), N); break;
+            case ValueType::UINT16:  keel::copy_n(B.uint16Data(), N, A.uint16DataMut()); break;
+            case ValueType::INT16:   keel::copy_n(B.int16Data(), N, A.int16DataMut()); break;
             case ValueType::LOGICAL: keel::mem_copy(A.logicalDataMut(), B.logicalData(), N); break;
             default:
                 throw Error("col2im: unsupported class", 0, 0, "col2im", "", "numkit:col2im:badtype");
@@ -1290,13 +1335,17 @@ Value stdfilt(const Value &I, const Value &domain, keel::Allocator *mr)
     keel::usize dom_h = 0, dom_w = 0;
     keel::Array<keel::u8> dom = unpack_domain(domain, 3, dom_h, dom_w, scratch.allocator());
 
+    if (dom_h == 0 || dom_w == 0) return out;
+
     keel::Array<keel::f64> src_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = I.elemAsDouble(i);
 
-    (void)keel::image::stdfilt_2d(src_f.as_ref(), H, W, dom.as_ref(), dom_h, dom_w,
-                                  keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N),
-                                  scratch.allocator());
+    (void)keel::image::stdfilt_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W),
+        keel::MatRef<keel::u8>(dom.as_ref(), dom_h, dom_w),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+        scratch.allocator());
     return out;
 }
 
@@ -1343,18 +1392,21 @@ Value ordfilt2(const Value &A, keel::i32 nth, const Value &domain, const Value &
     for (keel::usize i = 0; i < N; ++i)
         src_f[i] = A.elemAsDouble(i);
 
+    const keel::MatRef<keel::u8> dom_ref(dom.as_ref(), kH, kW);
     if (A.type() == ValueType::DOUBLE) {
         (void)keel::image::ordfilt2_2d(
-            src_f.as_ref(), H, W, nth, dom.as_ref(), kH, kW, s_buf.as_ref(),
+            keel::MatRef<keel::f64>(src_f.as_ref(), H, W), nth - 1, dom_ref, s_buf.as_ref(),
             to_keel_pad(boundary), pad_value,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
-    (void)keel::image::ordfilt2_2d(src_f.as_ref(), H, W, nth, dom.as_ref(), kH, kW,
-                                   s_buf.as_ref(), to_keel_pad(boundary), pad_value,
-                                   dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::ordfilt2_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), nth - 1, dom_ref,
+        s_buf.as_ref(), to_keel_pad(boundary), pad_value,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], A.type());
     return out;
@@ -1377,11 +1429,12 @@ wiener2(const Value &I, keel::usize nh, keel::usize nw, keel::f64 noise, keel::A
         Id = im2double(Id, mr);
 
     Value out_d = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    keel::f64 noise_out = 0.0;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)keel::image::wiener2_2d(
-        keel::ArrayRef<keel::f64>(Id.doubleData(), N), H, W, nh, nw, noise,
-        keel::MutArrayRef<keel::f64>(out_d.doubleDataMut(), N), noise_out, scratch.allocator());
+    const auto noise_res = keel::image::wiener2_2d(
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), N), H, W), nh, nw, noise,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out_d.doubleDataMut(), N), H, W),
+        scratch.allocator());
+    const keel::f64 noise_out = noise_res.value_or(0.0);
 
     Value out;
     if (cls == ValueType::DOUBLE) {
@@ -1421,8 +1474,9 @@ Value imsmooth(const Value &I, keel::StringRef name, keel::f64 sigma, keel::Allo
         const keel::usize base = p * plane;
         for (keel::usize i = 0; i < plane; ++i)
             src_f[i] = I.elemAsDouble(base + i);
-        (void)keel::image::gaussian_filter_2d(src_f.as_ref(), H, W, sigma, ksize, true,
-                                              dst_f.as_mut_ref(), scratch.allocator());
+        (void)keel::image::gaussian_filter_2d(
+            keel::MatRef<keel::f64>(src_f.as_ref(), H, W), sigma, ksize, true,
+            keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
         for (keel::usize i = 0; i < plane; ++i)
             store_classed(out, base + i, dst_f[i], cls);
     }
@@ -1447,15 +1501,18 @@ Value imboxfilt3(const Value &V, keel::i32 fH, keel::i32 fW, keel::i32 fP, keel:
         src_f[i] = V.elemAsDouble(i);
 
     if (cls == ValueType::DOUBLE) {
-        (void)keel::image::imboxfilt3_f64(
-            src_f.as_ref(), H, W, P, fH, fW, fP,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), total), scratch.allocator());
+        (void)keel::image::imboxfilt3(
+            keel::VolRef<keel::f64>(src_f.as_ref(), H, W, P), fH, fW, fP,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), total), H, W, P),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> dst_f(total, scratch.allocator());
-    (void)keel::image::imboxfilt3_f64(src_f.as_ref(), H, W, P, fH, fW, fP, dst_f.as_mut_ref(),
-                                      scratch.allocator());
+    (void)keel::image::imboxfilt3(
+        keel::VolRef<keel::f64>(src_f.as_ref(), H, W, P), fH, fW, fP,
+        keel::MutVolRef<keel::f64>(dst_f.as_mut_ref(), H, W, P),
+        scratch.allocator());
     for (keel::usize i = 0; i < total; ++i)
         store_classed(out, i, dst_f[i], cls);
     return out;
@@ -1480,15 +1537,18 @@ Value imgaussfilt3(const Value &V, keel::f64 sigH, keel::f64 sigW, keel::f64 sig
         src_f[i] = V.elemAsDouble(i);
 
     if (cls == ValueType::DOUBLE) {
-        (void)keel::image::imgaussfilt3_f64(
-            src_f.as_ref(), H, W, P, sigH, sigW, sigP,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), total), scratch.allocator());
+        (void)keel::image::imgaussfilt3(
+            keel::VolRef<keel::f64>(src_f.as_ref(), H, W, P), sigH, sigW, sigP,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), total), H, W, P),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> dst_f(total, scratch.allocator());
-    (void)keel::image::imgaussfilt3_f64(src_f.as_ref(), H, W, P, sigH, sigW, sigP,
-                                        dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::imgaussfilt3(
+        keel::VolRef<keel::f64>(src_f.as_ref(), H, W, P), sigH, sigW, sigP,
+        keel::MutVolRef<keel::f64>(dst_f.as_mut_ref(), H, W, P),
+        scratch.allocator());
     for (keel::usize i = 0; i < total; ++i)
         store_classed(out, i, dst_f[i], cls);
     return out;
@@ -1517,15 +1577,18 @@ Value medfilt3(const Value &V, keel::i32 M, keel::i32 N, keel::i32 P, keel::Allo
         src_f[i] = V.elemAsDouble(i);
 
     if (cls == ValueType::DOUBLE) {
-        (void)keel::image::medfilt3_f64(
-            src_f.as_ref(), H, W, D, M, N, P,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), total), scratch.allocator());
+        (void)keel::image::medfilt3(
+            keel::VolRef<keel::f64>(src_f.as_ref(), H, W, D), M, N, P,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), total), H, W, D),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> dst_f(total, scratch.allocator());
-    (void)keel::image::medfilt3_f64(src_f.as_ref(), H, W, D, M, N, P, dst_f.as_mut_ref(),
-                                    scratch.allocator());
+    (void)keel::image::medfilt3(
+        keel::VolRef<keel::f64>(src_f.as_ref(), H, W, D), M, N, P,
+        keel::MutVolRef<keel::f64>(dst_f.as_mut_ref(), H, W, D),
+        scratch.allocator());
     for (keel::usize i = 0; i < total; ++i)
         store_classed(out, i, dst_f[i], cls);
     return out;
@@ -1542,14 +1605,15 @@ Value convmtx2(const Value &h, keel::i32 m, keel::i32 n, keel::Allocator *mr)
     const keel::usize Q = mu * nu;
 
     Value T = Value::matrix(P, Q, ValueType::DOUBLE, mr);
-    if (P == 0 || Q == 0) return T;
+    if (P == 0 || Q == 0 || M == 0 || N == 0) return T;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> h_f(M * N, scratch.allocator());
     for (keel::usize i = 0; i < M * N; ++i)
         h_f[i] = h.elemAsDouble(i);
-    (void)keel::image::convmtx2_f64(h_f.as_ref(), M, N, mu, nu,
-                                    keel::MutArrayRef<keel::f64>(T.doubleDataMut(), P * Q));
+    (void)keel::image::convmtx2(
+        keel::MatRef<keel::f64>(h_f.as_ref(), M, N), mu, nu,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(T.doubleDataMut(), P * Q), P, Q));
     return T;
 }
 
@@ -1569,11 +1633,14 @@ Value entropyfilt(const Value &I, const Value &domain, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::usize dom_h = 0, dom_w = 0;
     keel::Array<keel::u8> dom = unpack_domain(domain, 9, dom_h, dom_w, scratch.allocator());
+    if (dom_h == 0 || dom_w == 0) return out;
 
     const keel::u8 *src = isLogical ? Iu.logicalData() : Iu.uint8Data();
     (void)keel::image::entropyfilt_u8(
-        keel::ArrayRef<keel::u8>(src, N), H, W, nbins, dom.as_ref(), dom_h, dom_w,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+        keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(src, N), H, W), nbins,
+        keel::MatRef<keel::u8>(dom.as_ref(), dom_h, dom_w),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+        scratch.allocator());
     return out;
 }
 
@@ -1595,6 +1662,8 @@ Value rangefilt(const Value &I, const Value &domain, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::usize dom_h = 0, dom_w = 0;
     keel::Array<keel::u8> dom = unpack_domain(domain, 3, dom_h, dom_w, scratch.allocator());
+    if (dom_h == 0 || dom_w == 0) return out;
+    const keel::MatRef<keel::u8> dom_ref(dom.as_ref(), dom_h, dom_w);
 
     keel::Array<keel::f64> src_f(N, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
@@ -1602,14 +1671,16 @@ Value rangefilt(const Value &I, const Value &domain, keel::Allocator *mr)
 
     if (outT == ValueType::DOUBLE) {
         (void)keel::image::rangefilt_2d(
-            src_f.as_ref(), H, W, dom.as_ref(), dom_h, dom_w,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+            keel::MatRef<keel::f64>(src_f.as_ref(), H, W), dom_ref,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
-    (void)keel::image::rangefilt_2d(src_f.as_ref(), H, W, dom.as_ref(), dom_h, dom_w,
-                                    dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::rangefilt_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), dom_ref,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], outT);
     return out;
@@ -1634,8 +1705,8 @@ freqz2(const Value &h, keel::usize M, keel::usize N, keel::Allocator *mr)
         h_f[i] = h.elemAsDouble(i);
 
     (void)keel::image::freqz2_2d(
-        h_f.as_ref(), P, Q, M, N,
-        keel::MutArrayRef<keel::c64>(HV.complexDataMut(), M * N),
+        keel::MatRef<keel::f64>(h_f.as_ref(), P, Q),
+        keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(HV.complexDataMut(), M * N), M, N),
         keel::MutArrayRef<keel::f64>(f1V.doubleDataMut(), M),
         keel::MutArrayRef<keel::f64>(f2V.doubleDataMut(), N),
         scratch.allocator());
@@ -1730,17 +1801,21 @@ Value imguidedfilter(const Value &A, const Value &G_in, keel::i32 nhood,
     }
 
     const ValueType outT = A.type();
+    const keel::MatRef<keel::f64> ad_ref(ad.as_ref(), H, W);
+    const keel::MatRef<keel::f64> gd_ref(gd.as_ref(), H, W);
     if (outT == ValueType::DOUBLE) {
         Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
         (void)keel::image::guided_filter_gray(
-            ad.as_ref(), gd.as_ref(), H, W, nhood, eps,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), scratch.allocator());
+            ad_ref, gd_ref, nhood, eps,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> bd(N, scratch.allocator());
-    (void)keel::image::guided_filter_gray(ad.as_ref(), gd.as_ref(), H, W, nhood, eps,
-                                          bd.as_mut_ref(), scratch.allocator());
+    (void)keel::image::guided_filter_gray(
+        ad_ref, gd_ref, nhood, eps,
+        keel::MutMatRef<keel::f64>(bd.as_mut_ref(), H, W), scratch.allocator());
     Value out = Value::matrix(H, W, outT, mr);
     for (keel::usize i = 0; i < N; ++i)
         store_classed_wide(out, i, bd[i], outT);
@@ -1809,14 +1884,16 @@ Value imdiffusefilt(const Value &I, const Value &thresh, keel::usize N_in,
     if (inT == ValueType::DOUBLE) {
         Value out = Value::matrix(M, W, ValueType::DOUBLE, mr);
         (void)keel::image::imdiffusefilt_2d(
-            src_f.as_ref(), M, W, threshVec.as_ref(), isMax, isExp,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), Npix), scratch.allocator());
+            keel::MatRef<keel::f64>(src_f.as_ref(), M, W), threshVec.as_ref(), isMax, isExp,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), Npix), M, W),
+            scratch.allocator());
         return out;
     }
 
     keel::Array<keel::f64> dst_f(Npix, scratch.allocator());
-    (void)keel::image::imdiffusefilt_2d(src_f.as_ref(), M, W, threshVec.as_ref(), isMax, isExp,
-                                        dst_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::imdiffusefilt_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), M, W), threshVec.as_ref(), isMax, isExp,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), M, W), scratch.allocator());
     Value out = Value::matrix(M, W, inT, mr);
     for (keel::usize i = 0; i < Npix; ++i)
         store_classed_wide(out, i, dst_f[i], inT);
@@ -1845,18 +1922,20 @@ void imgaborfilt(const Value &A_in, keel::f64 wavelength, keel::f64 orientation,
 
     if (outT == ValueType::DOUBLE) {
         (void)keel::image::imgaborfilt_2d(
-            src_f.as_ref(), M, N, wavelength, orientation, sfb, aspect,
-            keel::MutArrayRef<keel::f64>(mag_out.doubleDataMut(), total),
-            keel::MutArrayRef<keel::f64>(phase_out.doubleDataMut(), total),
+            keel::MatRef<keel::f64>(src_f.as_ref(), M, N), wavelength, orientation, sfb, aspect,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(mag_out.doubleDataMut(), total), M, N),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(phase_out.doubleDataMut(), total), M, N),
             scratch.allocator());
         return;
     }
 
     keel::Array<keel::f64> mag_f(total, scratch.allocator());
     keel::Array<keel::f64> phase_f(total, scratch.allocator());
-    (void)keel::image::imgaborfilt_2d(src_f.as_ref(), M, N, wavelength, orientation, sfb, aspect,
-                                      mag_f.as_mut_ref(), phase_f.as_mut_ref(),
-                                      scratch.allocator());
+    (void)keel::image::imgaborfilt_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), M, N), wavelength, orientation, sfb, aspect,
+        keel::MutMatRef<keel::f64>(mag_f.as_mut_ref(), M, N),
+        keel::MutMatRef<keel::f64>(phase_f.as_mut_ref(), M, N),
+        scratch.allocator());
     keel::f32 *md = mag_out.singleDataMut();
     keel::f32 *pd = phase_out.singleDataMut();
     for (keel::usize i = 0; i < total; ++i) {
@@ -1881,16 +1960,20 @@ void imnlmfilt(const Value &I, keel::f64 dos, keel::i32 swsize, keel::i32 cwsize
 
     J_out = Value::matrix(H, W, outT, mr);
     if (outT == ValueType::DOUBLE) {
-        (void)keel::image::imnlmfilt_2d(
-            src_f.as_ref(), H, W, dos, swsize, cwsize,
-            keel::MutArrayRef<keel::f64>(J_out.doubleDataMut(), N), est_out,
+        const auto res = keel::image::imnlmfilt_2d(
+            keel::MatRef<keel::f64>(src_f.as_ref(), H, W), dos, swsize, cwsize,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J_out.doubleDataMut(), N), H, W),
             scratch.allocator());
+        est_out = res.value_or(0.0);
         return;
     }
 
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
-    (void)keel::image::imnlmfilt_2d(src_f.as_ref(), H, W, dos, swsize, cwsize, dst_f.as_mut_ref(),
-                                    est_out, scratch.allocator());
+    const auto res = keel::image::imnlmfilt_2d(
+        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), dos, swsize, cwsize,
+        keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W),
+        scratch.allocator());
+    est_out = res.value_or(0.0);
     for (keel::usize i = 0; i < N; ++i)
         store_classed_wide(J_out, i, dst_f[i], outT);
 }

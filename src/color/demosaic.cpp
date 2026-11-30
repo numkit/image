@@ -41,10 +41,10 @@ inline void writeNativeInt(Value &out, keel::usize idx, keel::f64 v, ValueType T
 
 keel::image::BayerPattern parseAlignment(keel::StringRef s)
 {
-    if (s == "rggb") return keel::image::BayerPattern::kRggb;
-    if (s == "bggr") return keel::image::BayerPattern::kBggr;
-    if (s == "grbg") return keel::image::BayerPattern::kGrbg;
-    if (s == "gbrg") return keel::image::BayerPattern::kGbrg;
+    if (s == "rggb") return keel::image::BayerPattern::Rggb;
+    if (s == "bggr") return keel::image::BayerPattern::Bggr;
+    if (s == "grbg") return keel::image::BayerPattern::Grbg;
+    if (s == "gbrg") return keel::image::BayerPattern::Gbrg;
     throw Error("demosaic: sensorAlignment must be 'rggb', 'bggr', 'grbg', or 'gbrg'",
                 0, 0, "demosaic", "", "numkit:demosaic:alignment");
 }
@@ -86,8 +86,11 @@ Value demosaic(const Value &I, keel::StringRef sensorAlignment,
     keel::Array<keel::f64> r_ch(npix, 0.0, scratch.allocator());
     keel::Array<keel::f64> g_ch(npix, 0.0, scratch.allocator());
     keel::Array<keel::f64> b_ch(npix, 0.0, scratch.allocator());
-    (void)keel::image::demosaic_mhc(mosaic.as_ref(), M, N, pat, maxVal,
-                                    r_ch.as_mut_ref(), g_ch.as_mut_ref(), b_ch.as_mut_ref());
+    (void)keel::image::demosaic_mhc(
+        keel::MatRef<keel::f64>(mosaic.as_ref(), M, N), pat, maxVal,
+        keel::MutMatRef<keel::f64>(r_ch.as_mut_ref(), M, N),
+        keel::MutMatRef<keel::f64>(g_ch.as_mut_ref(), M, N),
+        keel::MutMatRef<keel::f64>(b_ch.as_mut_ref(), M, N));
 
     Value RGB = Value::matrix3d(M, N, 3, T, mr);
     for (keel::usize i = 0; i < npix; ++i) {

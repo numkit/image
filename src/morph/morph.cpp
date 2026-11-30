@@ -137,14 +137,13 @@ Value morph_op(const Value &I, const Value &SE, keel::Allocator *mr)
         const keel::u8 *src = I.isLogical() ? I.logicalData() : I.uint8Data();
         keel::u8 *dst = out.isLogical() ? out.logicalDataMut() : out.uint8DataMut();
         const keel::usize n = H * W;
+        const keel::MatRef<keel::u8> src_ref(keel::ArrayRef<keel::u8>(src, n), H, W);
+        const keel::MatRef<keel::u8> se_ref(se.mask.as_ref(), se.rows, se.cols);
+        const keel::MutMatRef<keel::u8> dst_ref(keel::MutArrayRef<keel::u8>(dst, n), H, W);
         if constexpr (IsErode) {
-            (void)keel::image::morph_erode_u8(
-                keel::ArrayRef<keel::u8>(src, n), H, W, se.mask.as_ref(), se.rows, se.cols,
-                keel::MutArrayRef<keel::u8>(dst, n), scratch.allocator());
+            (void)keel::image::morph_erode(src_ref, se_ref, dst_ref, scratch.allocator());
         } else {
-            (void)keel::image::morph_dilate_u8(
-                keel::ArrayRef<keel::u8>(src, n), H, W, se.mask.as_ref(), se.rows, se.cols,
-                keel::MutArrayRef<keel::u8>(dst, n), scratch.allocator());
+            (void)keel::image::morph_dilate(src_ref, se_ref, dst_ref, scratch.allocator());
         }
         return out;
     }
@@ -154,12 +153,13 @@ Value morph_op(const Value &I, const Value &SE, keel::Allocator *mr)
     keel::Array<keel::f64> dst_f(n, scratch.allocator());
     for (keel::usize i = 0; i < n; ++i)
         src_f[i] = I.elemAsDouble(i);
+    const keel::MatRef<keel::f64> src_ref(src_f.as_ref(), H, W);
+    const keel::MatRef<keel::u8> se_ref(se.mask.as_ref(), se.rows, se.cols);
+    const keel::MutMatRef<keel::f64> dst_ref(dst_f.as_mut_ref(), H, W);
     if constexpr (IsErode) {
-        (void)keel::image::morph_erode_f64(src_f.as_ref(), H, W, se.mask.as_ref(), se.rows, se.cols,
-                                           dst_f.as_mut_ref());
+        (void)keel::image::morph_erode(src_ref, se_ref, dst_ref);
     } else {
-        (void)keel::image::morph_dilate_f64(src_f.as_ref(), H, W, se.mask.as_ref(), se.rows, se.cols,
-                                            dst_f.as_mut_ref());
+        (void)keel::image::morph_dilate(src_ref, se_ref, dst_ref);
     }
     for (keel::usize i = 0; i < n; ++i)
         store_classed_morph(out, i, dst_f[i], I.type());
@@ -301,13 +301,13 @@ void bwlookup_argcheck(const Value &lut)
 
 keel::image::Bwmorph3Op bwmorph3_argcheck(const Value &V, keel::StringRef op)
 {
-    keel::image::Bwmorph3Op parsed = keel::image::Bwmorph3Op::kBranchpoints;
-    if      (op == "branchpoints") parsed = keel::image::Bwmorph3Op::kBranchpoints;
-    else if (op == "clean")        parsed = keel::image::Bwmorph3Op::kClean;
-    else if (op == "endpoints")    parsed = keel::image::Bwmorph3Op::kEndpoints;
-    else if (op == "fill")         parsed = keel::image::Bwmorph3Op::kFill;
-    else if (op == "majority")     parsed = keel::image::Bwmorph3Op::kMajority;
-    else if (op == "remove")       parsed = keel::image::Bwmorph3Op::kRemove;
+    keel::image::Bwmorph3Op parsed = keel::image::Bwmorph3Op::Branchpoints;
+    if      (op == "branchpoints") parsed = keel::image::Bwmorph3Op::Branchpoints;
+    else if (op == "clean")        parsed = keel::image::Bwmorph3Op::Clean;
+    else if (op == "endpoints")    parsed = keel::image::Bwmorph3Op::Endpoints;
+    else if (op == "fill")         parsed = keel::image::Bwmorph3Op::Fill;
+    else if (op == "majority")     parsed = keel::image::Bwmorph3Op::Majority;
+    else if (op == "remove")       parsed = keel::image::Bwmorph3Op::Remove;
     else throw Error(keel::format("bwmorph3: unknown operation '{}'", op),
                      0, 0, "bwmorph3", "", "numkit:bwmorph3:badOp");
 
@@ -338,29 +338,29 @@ keel::image::BwmorphOp bwmorph_argcheck(const Value &BW, keel::StringRef op)
                             0, 0, "bwmorph", "",
                             "numkit:bwmorph:unsupportedShape");
 
-    if (op == "dilate")         return keel::image::BwmorphOp::kDilate;
-    if (op == "erode")          return keel::image::BwmorphOp::kErode;
-    if (op == "bridge")         return keel::image::BwmorphOp::kBridge;
-    if (op == "clean")          return keel::image::BwmorphOp::kClean;
-    if (op == "diag")           return keel::image::BwmorphOp::kDiag;
-    if (op == "endpoints")      return keel::image::BwmorphOp::kEndpoints;
-    if (op == "fatten")         return keel::image::BwmorphOp::kFatten;
-    if (op == "fill")           return keel::image::BwmorphOp::kFill;
-    if (op == "hbreak")         return keel::image::BwmorphOp::kHbreak;
-    if (op == "majority")       return keel::image::BwmorphOp::kMajority;
-    if (op == "perim4")         return keel::image::BwmorphOp::kPerim4;
-    if (op == "perim8")         return keel::image::BwmorphOp::kPerim8;
-    if (op == "remove")         return keel::image::BwmorphOp::kRemove;
-    if (op == "open")           return keel::image::BwmorphOp::kOpen;
-    if (op == "close")          return keel::image::BwmorphOp::kClose;
-    if (op == "bothat")         return keel::image::BwmorphOp::kBothat;
-    if (op == "tophat")         return keel::image::BwmorphOp::kTophat;
-    if (op == "thin")           return keel::image::BwmorphOp::kThin;
-    if (op == "skeleton" || op == "skel") return keel::image::BwmorphOp::kSkel;
-    if (op == "shrink")         return keel::image::BwmorphOp::kShrink;
-    if (op == "spur")           return keel::image::BwmorphOp::kSpur;
-    if (op == "thicken")        return keel::image::BwmorphOp::kThicken;
-    if (op == "branchpoints")   return keel::image::BwmorphOp::kBranchpoints;
+    if (op == "dilate")         return keel::image::BwmorphOp::Dilate;
+    if (op == "erode")          return keel::image::BwmorphOp::Erode;
+    if (op == "bridge")         return keel::image::BwmorphOp::Bridge;
+    if (op == "clean")          return keel::image::BwmorphOp::Clean;
+    if (op == "diag")           return keel::image::BwmorphOp::Diag;
+    if (op == "endpoints")      return keel::image::BwmorphOp::Endpoints;
+    if (op == "fatten")         return keel::image::BwmorphOp::Fatten;
+    if (op == "fill")           return keel::image::BwmorphOp::Fill;
+    if (op == "hbreak")         return keel::image::BwmorphOp::Hbreak;
+    if (op == "majority")       return keel::image::BwmorphOp::Majority;
+    if (op == "perim4")         return keel::image::BwmorphOp::Perim4;
+    if (op == "perim8")         return keel::image::BwmorphOp::Perim8;
+    if (op == "remove")         return keel::image::BwmorphOp::Remove;
+    if (op == "open")           return keel::image::BwmorphOp::Open;
+    if (op == "close")          return keel::image::BwmorphOp::Close;
+    if (op == "bothat")         return keel::image::BwmorphOp::Bothat;
+    if (op == "tophat")         return keel::image::BwmorphOp::Tophat;
+    if (op == "thin")           return keel::image::BwmorphOp::Thin;
+    if (op == "skeleton" || op == "skel") return keel::image::BwmorphOp::Skel;
+    if (op == "shrink")         return keel::image::BwmorphOp::Shrink;
+    if (op == "spur")           return keel::image::BwmorphOp::Spur;
+    if (op == "thicken")        return keel::image::BwmorphOp::Thicken;
+    if (op == "branchpoints")   return keel::image::BwmorphOp::Branchpoints;
 
     throw numkit::Error(keel::format("bwmorph: unknown operation '{}'", op),
                         0, 0, "bwmorph", "",
@@ -456,32 +456,33 @@ Value strel(keel::StringRef shape, keel::ArrayRef<keel::f64> params, const Value
 {
     strel_argcheck(shape, arbitrary_nhood);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::image::StrelMask sm{};
     Value nhood;
 
-    if (shape == "square") {
-        const keel::i32 N = params.empty() ? 3 : keel::as<keel::i32>(params[0]);
-        (void)keel::image::strel_square(N, sm, scratch.allocator());
-        nhood = pack_logical_col(sm.mask_col_major.as_ref(), sm.rows, sm.cols, mr);
-    } else if (shape == "rectangle") {
-        const keel::i32 r = params.size() >= 1 ? keel::as<keel::i32>(params[0]) : 3;
-        const keel::i32 c = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : r;
-        (void)keel::image::strel_rect(r, c, sm, scratch.allocator());
-        nhood = pack_logical_col(sm.mask_col_major.as_ref(), sm.rows, sm.cols, mr);
-    } else if (shape == "diamond") {
-        const keel::i32 r = params.empty() ? 1 : keel::as<keel::i32>(params[0]);
-        (void)keel::image::strel_diamond(r, sm, scratch.allocator());
-        nhood = pack_logical_col(sm.mask_col_major.as_ref(), sm.rows, sm.cols, mr);
-    } else if (shape == "disk") {
-        const keel::f64 r = params.empty() ? 5.0 : params[0];
-        const keel::i32 n = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : 4;
-        (void)keel::image::strel_disk(r, n, sm, scratch.allocator());
-        nhood = pack_logical_col(sm.mask_col_major.as_ref(), sm.rows, sm.cols, mr);
-    } else if (shape == "line") {
-        const keel::f64 len = params.size() >= 1 ? params[0] : 3.0;
-        const keel::f64 th  = params.size() >= 2 ? params[1] : 0.0;
-        (void)keel::image::strel_line(len, th, sm, scratch.allocator());
-        nhood = pack_logical_col(sm.mask_col_major.as_ref(), sm.rows, sm.cols, mr);
+    if (shape == "square" || shape == "rectangle" || shape == "diamond" ||
+        shape == "disk" || shape == "line") {
+        keel::Result<keel::image::StrelMask> sr = keel::ErrorCode::InvalidArgument;
+        if (shape == "square") {
+            const keel::i32 N = params.empty() ? 3 : keel::as<keel::i32>(params[0]);
+            sr = keel::image::strel_square(N, scratch.allocator());
+        } else if (shape == "rectangle") {
+            const keel::i32 r = params.size() >= 1 ? keel::as<keel::i32>(params[0]) : 3;
+            const keel::i32 c = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : r;
+            sr = keel::image::strel_rect(r, c, scratch.allocator());
+        } else if (shape == "diamond") {
+            const keel::i32 r = params.empty() ? 1 : keel::as<keel::i32>(params[0]);
+            sr = keel::image::strel_diamond(r, scratch.allocator());
+        } else if (shape == "disk") {
+            const keel::f64 r = params.empty() ? 5.0 : params[0];
+            const keel::i32 n = params.size() >= 2 ? keel::as<keel::i32>(params[1]) : 4;
+            sr = keel::image::strel_disk(r, n, scratch.allocator());
+        } else {
+            const keel::f64 len = params.size() >= 1 ? params[0] : 3.0;
+            const keel::f64 th  = params.size() >= 2 ? params[1] : 0.0;
+            sr = keel::image::strel_line(len, th, scratch.allocator());
+        }
+        nhood = sr.is_ok()
+                    ? pack_logical_col(sr->mask.as_ref(), sr->rows, sr->cols, mr)
+                    : Value::matrix(0, 0, ValueType::LOGICAL, mr);
     } else {
         const auto &d = arbitrary_nhood.dims();
         const keel::usize H = d.rows();
@@ -542,8 +543,10 @@ Value imreconstruct(const Value &marker, const Value &mask, keel::i32 conn, keel
         mask_f[i] = mask.elemAsDouble(i);
     }
 
-    (void)keel::image::imreconstruct_f64(marker_f.as_ref(), mask_f.as_ref(), H, W, conn,
-                                         recon_f.as_mut_ref(), scratch.allocator());
+    (void)keel::image::imreconstruct(
+        keel::MatRef<keel::f64>(marker_f.as_ref(), H, W),
+        keel::MatRef<keel::f64>(mask_f.as_ref(), H, W), conn,
+        keel::MutMatRef<keel::f64>(recon_f.as_mut_ref(), H, W), scratch.allocator());
 
     for (keel::usize i = 0; i < N; ++i) {
         keel::f64 v = recon_f[i];
@@ -588,17 +591,19 @@ Value imfill_holes(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         for (keel::usize i = 0; i < N; ++i)
             img_f[i] = BW.elemAsDouble(i);
         Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        (void)keel::image::imfill_holes_gray(img_f.as_ref(), H, W, conn,
-                                             keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N),
-                                             scratch.allocator());
+        (void)keel::image::imfill_holes(
+            keel::MatRef<keel::f64>(img_f.as_ref(), H, W), conn,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N), H, W),
+            scratch.allocator());
         return internal::castResultToClass(J, BW.type(), mr);
     }
 
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (N == 0) return out;
-    (void)keel::image::imfill_holes_binary(
-        keel::ArrayRef<keel::u8>(BW.logicalData(), N), H, W, conn,
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), scratch.allocator());
+    (void)keel::image::imfill_holes(
+        keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(BW.logicalData(), N), H, W), conn,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
+        scratch.allocator());
     return out;
 }
 
@@ -616,7 +621,8 @@ Value imregionalmax(const Value &I, keel::i32 conn, keel::Allocator *mr)
     for (keel::usize i = 0; i < N; ++i)
         img_f[i] = I.elemAsDouble(i);
     (void)keel::image::imregionalmax_2d(
-        img_f.as_ref(), H, W, conn, keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N),
+        keel::MatRef<keel::f64>(img_f.as_ref(), H, W), conn,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
         scratch.allocator());
     return out;
 }
@@ -635,7 +641,8 @@ Value imregionalmin(const Value &I, keel::i32 conn, keel::Allocator *mr)
     for (keel::usize i = 0; i < N; ++i)
         img_f[i] = I.elemAsDouble(i);
     (void)keel::image::imregionalmin_2d(
-        img_f.as_ref(), H, W, conn, keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N),
+        keel::MatRef<keel::f64>(img_f.as_ref(), H, W), conn,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
         scratch.allocator());
     return out;
 }
@@ -653,9 +660,10 @@ Value imhmax(const Value &I, keel::f64 h, keel::i32 conn, keel::Allocator *mr)
     for (keel::usize i = 0; i < N; ++i)
         img_f[i] = I.elemAsDouble(i);
     Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    (void)keel::image::imhmax_2d(img_f.as_ref(), H, W, h, conn,
-                                 keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N),
-                                 scratch.allocator());
+    (void)keel::image::imhmax_2d(
+        keel::MatRef<keel::f64>(img_f.as_ref(), H, W), h, conn,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N), H, W),
+        scratch.allocator());
     return internal::castResultToClass(J, I.type(), mr);
 }
 
@@ -672,9 +680,10 @@ Value imhmin(const Value &I, keel::f64 h, keel::i32 conn, keel::Allocator *mr)
     for (keel::usize i = 0; i < N; ++i)
         img_f[i] = I.elemAsDouble(i);
     Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    (void)keel::image::imhmin_2d(img_f.as_ref(), H, W, h, conn,
-                                 keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N),
-                                 scratch.allocator());
+    (void)keel::image::imhmin_2d(
+        keel::MatRef<keel::f64>(img_f.as_ref(), H, W), h, conn,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N), H, W),
+        scratch.allocator());
     return internal::castResultToClass(J, I.type(), mr);
 }
 
@@ -705,9 +714,11 @@ Value imimposemin(const Value &I, const Value &BW, keel::i32 conn, keel::Allocat
     }
     const bool is_float = (I.type() == ValueType::DOUBLE || I.type() == ValueType::SINGLE);
     Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    (void)keel::image::imimposemin_2d(img_f.as_ref(), bw_u8.as_ref(), H, W, is_float, conn,
-                                      keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N),
-                                      scratch.allocator());
+    (void)keel::image::imimposemin_2d(
+        keel::MatRef<keel::f64>(img_f.as_ref(), H, W),
+        keel::MatRef<keel::u8>(bw_u8.as_ref(), H, W), is_float, conn,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(J.doubleDataMut(), N), H, W),
+        scratch.allocator());
     return internal::castResultToClass(J, I.type(), mr);
 }
 
@@ -728,8 +739,9 @@ Value imclearborder(const Value &BW, keel::i32 conn, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     (void)keel::image::imclearborder_binary(
-        keel::ArrayRef<keel::u8>(BW.logicalData(), N), H, W, conn,
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), scratch.allocator());
+        keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(BW.logicalData(), N), H, W), conn,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
+        scratch.allocator());
     return out;
 }
 
@@ -810,7 +822,8 @@ Value bwpack(const Value &BW, keel::Allocator *mr)
             bw_u8[i] = (BW.elemAsDouble(i) != 0.0) ? 1u : 0u;
     }
     (void)keel::image::bwpack_2d(
-        bw_u8.as_ref(), H, W, keel::MutArrayRef<keel::u32>(out.uint32DataMut(), outH * W));
+        keel::MatRef<keel::u8>(bw_u8.as_ref(), H, W),
+        keel::MutMatRef<keel::u32>(keel::MutArrayRef<keel::u32>(out.uint32DataMut(), outH * W), outH, W));
     return out;
 }
 
@@ -823,8 +836,8 @@ Value bwunpack(const Value &BWP, keel::usize M, keel::Allocator *mr)
     if (M == 0 || W == 0) return out;
 
     (void)keel::image::bwunpack_2d(
-        keel::ArrayRef<keel::u32>(BWP.uint32Data(), pH * W), pH, W, M,
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), M * W));
+        keel::MatRef<keel::u32>(keel::ArrayRef<keel::u32>(BWP.uint32Data(), pH * W), pH, W),
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), M * W), M, W));
     return out;
 }
 
@@ -849,7 +862,9 @@ Value applylut(const Value &BW, const Value &LUT, keel::Allocator *mr)
         lut_f[i] = LUT.elemAsDouble(i);
 
     keel::Array<keel::f64> out_f(N, scratch.allocator());
-    (void)keel::image::bwlookup_nxn(bw_u8.as_ref(), H, W, lut_f.as_ref(), n, out_f.as_mut_ref());
+    (void)keel::image::bwlookup_nxn(
+        keel::MatRef<keel::u8>(bw_u8.as_ref(), H, W), lut_f.as_ref(), n,
+        keel::MutMatRef<keel::f64>(out_f.as_mut_ref(), H, W));
 
     for (keel::usize i = 0; i < N; ++i) {
         const keel::f64 v = out_f[i];
@@ -895,8 +910,9 @@ Value bwmorph3(const Value &V, keel::StringRef op, keel::Allocator *mr)
         for (keel::usize i = 0; i < N; ++i)
             vol_u8[i] = (V.elemAsDouble(i) != 0.0) ? 1u : 0u;
     }
-    (void)keel::image::bwmorph3_3d(vol_u8.as_ref(), H, W, P, k_op,
-                                   keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N));
+    (void)keel::image::bwmorph3_3d(
+        keel::VolRef<keel::u8>(vol_u8.as_ref(), H, W, P), k_op,
+        keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, P));
     return out;
 }
 
@@ -943,8 +959,9 @@ Value imkeepborder(const Value &BW, keel::i32 conn, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     (void)keel::image::imkeepborder_binary(
-        keel::ArrayRef<keel::u8>(BW.logicalData(), N), H, W, conn,
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), scratch.allocator());
+        keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(BW.logicalData(), N), H, W), conn,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
+        scratch.allocator());
     return out;
 }
 
@@ -969,7 +986,8 @@ Value bwmorph(const Value &BW, keel::StringRef op, keel::i32 n, keel::Allocator 
     }
 
     (void)keel::image::bwmorph_2d(
-        bw_u8.as_ref(), R, C, k_op, n, keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N),
+        keel::MatRef<keel::u8>(bw_u8.as_ref(), R, C), k_op, n,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), R, C),
         scratch.allocator());
     return out;
 }
@@ -998,9 +1016,12 @@ Value bwtraceboundary(const Value &BW, const Value &P,
             bw_u8[i] = (BW.elemAsDouble(i) != 0.0) ? 1u : 0u;
     }
 
-    keel::Array<keel::image::BoundaryPoint> pts(scratch.allocator());
-    (void)keel::image::bwtraceboundary_2d(bw_u8.as_ref(), M, N, pr, pc, fidx, conn, m,
-                                          dir == "clockwise", pts);
+    auto pts_res = keel::image::bwtraceboundary_2d(
+        keel::MatRef<keel::u8>(bw_u8.as_ref(), M, N), pr, pc, fidx, conn, m,
+        dir == "clockwise", scratch.allocator());
+    keel::Array<keel::image::BoundaryPoint> pts = pts_res.is_ok()
+                                                      ? keel::move(*pts_res)
+                                                      : keel::Array<keel::image::BoundaryPoint>(scratch.allocator());
 
     const keel::usize Q = pts.size();
     Value out = Value::matrix(Q, 2, ValueType::DOUBLE, mr);

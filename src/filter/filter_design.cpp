@@ -75,16 +75,19 @@ Value fspecial3(keel::StringRef type, const Value &a1, const Value &a2, keel::Al
     if (type == "average") {
         const Size3 s = parseHsize(a1);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
-        (void)keel::image::fspecial3_average(s.H, s.W, s.P,
-                                             keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P));
+        (void)keel::image::fspecial3_average(
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
+                                       s.H, s.W, s.P));
         return out;
     }
     if (type == "gaussian") {
         const Size3 s = parseHsize(a1);
         const Sig3 sg = parseSigma3(a2, 1.0);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
-        (void)keel::image::fspecial3_gaussian(s.H, s.W, s.P, sg.sx, sg.sy, sg.sz,
-                                              keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P));
+        (void)keel::image::fspecial3_gaussian(
+            sg.sx, sg.sy, sg.sz,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
+                                       s.H, s.W, s.P));
         return out;
     }
     if (type == "ellipsoid") {
@@ -93,11 +96,12 @@ Value fspecial3(keel::StringRef type, const Value &a1, const Value &a2, keel::Al
             throw Error("fspecial3: ellipsoid semiaxes must be positive",
                         0, 0, "fspecial3", "", "numkit:fspecial3:BadSemiaxes");
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::f64> buf(scratch.allocator());
-        keel::usize h = 0, w = 0, p = 0;
-        (void)keel::image::fspecial3_ellipsoid(ax.sx, ax.sy, ax.sz, buf, h, w, p, scratch.allocator());
-        Value out = Value::matrix3d(h, w, p, ValueType::DOUBLE, mr);
-        keel::copy_n(out.doubleDataMut(), buf.data(), buf.size());
+        const auto k3_res = keel::image::fspecial3_ellipsoid(ax.sx, ax.sy, ax.sz, scratch.allocator());
+        if (!k3_res.is_ok()) {
+            return Value::matrix3d(0, 0, 0, ValueType::DOUBLE, mr);
+        }
+        Value out = Value::matrix3d(k3_res->height, k3_res->width, k3_res->depth, ValueType::DOUBLE, mr);
+        keel::copy_n(k3_res->data.data(), k3_res->data.size(), out.doubleDataMut());
         return out;
     }
     if (type == "laplacian") {
@@ -113,7 +117,8 @@ Value fspecial3(keel::StringRef type, const Value &a1, const Value &a2, keel::Al
             throw Error("fspecial3: GAMMA1 + GAMMA2 should be less than or equal to 1 and greater than 0.",
                         0, 0, "fspecial3", "", "numkit:fspecial3:BadGamma");
         Value out = Value::matrix3d(3, 3, 3, ValueType::DOUBLE, mr);
-        (void)keel::image::fspecial3_laplacian(g1, g2, keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u));
+        (void)keel::image::fspecial3_laplacian(
+            g1, g2, keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u));
         return out;
     }
     if (type == "log") {
@@ -121,24 +126,27 @@ Value fspecial3(keel::StringRef type, const Value &a1, const Value &a2, keel::Al
         const Sig3 sg = parseSigma3(a2, 1.0);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
-        (void)keel::image::fspecial3_log(s.H, s.W, s.P, sg.sx, sg.sy, sg.sz,
-                                         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
-                                         scratch.allocator());
+        (void)keel::image::fspecial3_log(
+            sg.sx, sg.sy, sg.sz,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
+                                       s.H, s.W, s.P),
+            scratch.allocator());
         return out;
     }
     if (type == "sobel" || type == "prewitt") {
         keel::String dir = keel::String::from("X");
         if (!a1.isEmpty() && !a1.isUnset() && (a1.isChar() || a1.isString()))
             dir = a1.toString();
-        keel::image::Axis3D axis = keel::image::Axis3D::kX;
-        if (dir.equals_ignore_ascii_case("x")) axis = keel::image::Axis3D::kX;
-        else if (dir.equals_ignore_ascii_case("y")) axis = keel::image::Axis3D::kY;
-        else if (dir.equals_ignore_ascii_case("z")) axis = keel::image::Axis3D::kZ;
+        keel::image::Axis3D axis = keel::image::Axis3D::X;
+        if (dir.equals_ignore_ascii_case("x")) axis = keel::image::Axis3D::X;
+        else if (dir.equals_ignore_ascii_case("y")) axis = keel::image::Axis3D::Y;
+        else if (dir.equals_ignore_ascii_case("z")) axis = keel::image::Axis3D::Z;
         else throw Error("fspecial3: direction must be 'X', 'Y', or 'Z'",
                          0, 0, "fspecial3", "", "numkit:fspecial3:BadDir");
         Value out = Value::matrix3d(3, 3, 3, ValueType::DOUBLE, mr);
-        (void)keel::image::fspecial3_gradient(type == "sobel", axis,
-                                              keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u));
+        (void)keel::image::fspecial3_gradient(
+            type == "sobel", axis,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u));
         return out;
     }
     throw Error(keel::format("fspecial3: unsupported type '{}'", type),
@@ -166,8 +174,11 @@ Value fwind2(keel::Allocator *mr, const Value &Hd, const Value &w)
         hdv[i] = Hd.elemAsDouble(i);
         wv[i] = w.elemAsDouble(i);
     }
-    (void)keel::image::fwind2(hdv.as_ref(), wv.as_ref(), H, W,
-                              keel::MutArrayRef<keel::f64>(h.doubleDataMut(), N));
+    (void)keel::image::fwind2(
+        keel::MatRef<keel::f64>(hdv.as_ref(), H, W),
+        keel::MatRef<keel::f64>(wv.as_ref(), H, W),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(h.doubleDataMut(), N), H, W),
+        scratch.allocator());
     return h;
 }
 
