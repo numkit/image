@@ -300,6 +300,58 @@ TEST_F(ImageBatch3Test, RegionpropsIntensity)
     EXPECT_DOUBLE_EQ(evalScalar("numel(fieldnames(sd))"), 3.0);
 }
 
+// Multi-run non-convex binary components (U-shape merging across columns +
+// single-pixel island) and labelled matrix with gap labels: verifies exact
+// agreement between bwconncomp, regionprops(BW, ...), and regionprops(L, ...).
+TEST_F(ImageBatch3Test, RegionpropsAndBwconncompMultiRunParity)
+{
+    eval("BW = false(6, 7);"
+         "BW(1:2, 2) = true; BW(5:6, 2) = true;"
+         "BW(1:2, 3) = true; BW(5:6, 3) = true;"
+         "BW(1:6, 4) = true;"
+         "BW(4, 6) = true;"
+         "I = reshape(1:42, 6, 7);"
+         "cc = bwconncomp(BW, 8);"
+         "[L, nL] = bwlabel(BW, 8);"
+         "sBW = regionprops(BW, I, 'Area', 'Centroid', 'Perimeter', 'MajorAxisLength',"
+         "  'PixelIdxList', 'PixelList', 'MeanIntensity', 'MaxIntensity', 'MinIntensity',"
+         "  'WeightedCentroid', 'PixelValues');"
+         "sL = regionprops(L, I, 'Area', 'Centroid', 'Perimeter', 'MajorAxisLength',"
+         "  'PixelIdxList', 'PixelList', 'MeanIntensity', 'MaxIntensity', 'MinIntensity',"
+         "  'WeightedCentroid', 'PixelValues');");
+    EXPECT_DOUBLE_EQ(evalScalar("cc.NumObjects"), 2.0);
+    EXPECT_DOUBLE_EQ(evalScalar("nL"), 2.0);
+    EXPECT_DOUBLE_EQ(evalScalar("numel(sBW)"), 2.0);
+    EXPECT_DOUBLE_EQ(evalScalar("sBW(1).Area"), 14.0);
+    EXPECT_DOUBLE_EQ(evalScalar("sBW(2).Area"), 1.0);
+    EXPECT_DOUBLE_EQ(evalScalar("max(abs(cc.PixelIdxList{1} - sBW(1).PixelIdxList))"), 0.0);
+    EXPECT_DOUBLE_EQ(evalScalar("cc.PixelIdxList{2}"), 34.0);
+    EXPECT_DOUBLE_EQ(evalScalar("max(abs(sBW(1).PixelIdxList - sL(1).PixelIdxList))"), 0.0);
+    EXPECT_DOUBLE_EQ(evalScalar("max(abs(sBW(1).PixelList(:) - sL(1).PixelList(:)))"), 0.0);
+    EXPECT_DOUBLE_EQ(evalScalar("max(abs(sBW(1).PixelValues - sL(1).PixelValues))"), 0.0);
+    EXPECT_NEAR(evalScalar("abs(sBW(1).Perimeter - sL(1).Perimeter)"), 0.0, 1e-12);
+    EXPECT_NEAR(evalScalar("abs(sBW(1).MajorAxisLength - sL(1).MajorAxisLength)"), 0.0, 1e-12);
+    EXPECT_NEAR(evalScalar("max(abs(sBW(1).WeightedCentroid - sL(1).WeightedCentroid))"), 0.0, 1e-12);
+
+    // Label matrix with an unused intermediate label (label 2 has Area == 0).
+    eval("Lg = zeros(4, 4); Lg(1, 1) = 1; Lg(3:4, 3) = 3;"
+         "sg = regionprops(Lg, 'Area', 'PixelIdxList', 'PixelList');");
+    EXPECT_DOUBLE_EQ(evalScalar("numel(sg)"), 3.0);
+    EXPECT_DOUBLE_EQ(evalScalar("sg(1).Area"), 1.0);
+    EXPECT_DOUBLE_EQ(evalScalar("sg(2).Area"), 0.0);
+    EXPECT_DOUBLE_EQ(evalScalar("numel(sg(2).PixelIdxList)"), 0.0);
+    EXPECT_DOUBLE_EQ(evalScalar("size(sg(2).PixelList, 1)"), 0.0);
+    EXPECT_DOUBLE_EQ(evalScalar("size(sg(2).PixelList, 2)"), 2.0);
+    EXPECT_DOUBLE_EQ(evalScalar("sg(3).Area"), 2.0);
+
+    // Non-standard integer class (int16) + non-finite values in double label matrix.
+    eval("Li16 = int16([0 2; 1 2]); si16 = regionprops(Li16, 'Area', 'PixelIdxList');"
+         "Lnan = [NaN -5; 1 2]; snan = regionprops(Lnan, 'Area');");
+    EXPECT_DOUBLE_EQ(evalScalar("si16(2).Area"), 2.0);
+    EXPECT_DOUBLE_EQ(evalScalar("numel(snan)"), 2.0);
+    EXPECT_DOUBLE_EQ(evalScalar("snan(1).Area"), 1.0);
+}
+
 // imhist 2nd output x (bin locations) spans the input CLASS's display
 // range, not [0,1] (was always normalized). vs MATLAB R2025b.
 TEST_F(ImageBatch3Test, ImhistBinLocationsByClass)

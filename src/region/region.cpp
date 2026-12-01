@@ -36,20 +36,145 @@ struct BwView {
     }
 };
 
+template <typename Fn>
+bool dispatchRealImageSpan(const Value &V, Fn &&fn)
+{
+    const keel::usize n = V.numel();
+    switch (V.type()) {
+        case ValueType::DOUBLE:  fn(V.doubleData(),  n); return true;
+        case ValueType::SINGLE:  fn(V.singleData(),  n); return true;
+        case ValueType::LOGICAL: fn(V.logicalData(), n); return true;
+        case ValueType::INT8:    fn(V.int8Data(),    n); return true;
+        case ValueType::INT16:   fn(V.int16Data(),   n); return true;
+        case ValueType::INT32:   fn(V.int32Data(),   n); return true;
+        case ValueType::INT64:   fn(V.int64Data(),   n); return true;
+        case ValueType::UINT8:   fn(V.uint8Data(),   n); return true;
+        case ValueType::UINT16:  fn(V.uint16Data(),  n); return true;
+        case ValueType::UINT32:  fn(V.uint32Data(),  n); return true;
+        case ValueType::UINT64:  fn(V.uint64Data(),  n); return true;
+        default: return false;
+    }
+}
+
 BwView view_bw_col_major(const Value &BW, keel::Allocator *mr)
 {
     BwView v(mr);
     v.n = BW.numel();
     if (BW.isLogical()) {
         v.ptr = BW.logicalData();
-    } else {
-        v.owned.resize(v.n);
-        for (keel::usize i = 0; i < v.n; ++i) {
-            v.owned[i] = (BW.elemAsDouble(i) != 0.0) ? keel::u8{1} : keel::u8{0};
-        }
+        return v;
+    }
+    v.owned.resize(v.n);
+    keel::u8 *dst = v.owned.data();
+    if (!dispatchRealImageSpan(BW, [dst]<typename T>(const T *s, keel::usize n) noexcept {
+            for (keel::usize i = 0; i < n; ++i)
+                dst[i] = (s[i] != T{0}) ? keel::u8{1} : keel::u8{0};
+        })) {
+        for (keel::usize i = 0; i < v.n; ++i)
+            dst[i] = (BW.elemAsDouble(i) != 0.0) ? keel::u8{1} : keel::u8{0};
     }
     return v;
 }
+
+bool has_label_gt_one(const Value &V)
+{
+    if (V.isLogical()) return false;
+    bool found = false;
+    if (!dispatchRealImageSpan(V, [&found]<typename T>(const T *s, keel::usize n) noexcept {
+            if constexpr (keel::IsFloatingPoint<T>) {
+                for (keel::usize i = 0; i < n; ++i) {
+                    if (s[i] > T(1.5)) { found = true; return; }
+                }
+            } else {
+                for (keel::usize i = 0; i < n; ++i) {
+                    if (s[i] > T{1}) { found = true; return; }
+                }
+            }
+        })) {
+        const keel::usize n = V.numel();
+        for (keel::usize i = 0; i < n; ++i) {
+            if (V.elemAsDouble(i) > 1.5) return true;
+        }
+    }
+    return found;
+}
+
+inline keel::i32 roundPositiveLabel(keel::f64 x) noexcept
+{
+    if (!keel::is_finite(x) || x <= 0.0)
+        return 0;
+    return keel::round_sat<keel::i32>(x);
+}
+
+keel::i32 extract_rounded_labels(const Value &V, keel::MutArrayRef<keel::i32> dst)
+{
+    const keel::usize n = dst.size();
+    keel::i32 maxLab = 0;
+    keel::i32 *out = dst.data();
+    if (!dispatchRealImageSpan(V, [out, &maxLab]<typename T>(const T *s, keel::usize cnt) noexcept {
+            for (keel::usize i = 0; i < cnt; ++i) {
+                keel::i32 v = 0;
+                if constexpr (keel::IsFloatingPoint<T>) {
+                    v = roundPositiveLabel(keel::as<keel::f64>(s[i]));
+                } else if constexpr (sizeof(T) < sizeof(keel::i32) ||
+                                     (keel::IsSigned<T> && sizeof(T) == sizeof(keel::i32))) {
+                    v = (s[i] > T{0}) ? keel::as<keel::i32>(s[i]) : 0;
+                } else {
+                    if (s[i] > T{0}) {
+                        const keel::u64 u = keel::as<keel::u64>(s[i]);
+                        v = (u > keel::as<keel::u64>(keel::Limits<keel::i32>::kMax))
+                                ? keel::Limits<keel::i32>::kMax
+                                : keel::as<keel::i32>(u);
+                    }
+                }
+                out[i] = v;
+                if (v > maxLab) maxLab = v;
+            }
+        })) {
+        for (keel::usize i = 0; i < n; ++i) {
+            const keel::i32 v = roundPositiveLabel(V.elemAsDouble(i));
+            out[i] = v;
+            if (v > maxLab) maxLab = v;
+        }
+    }
+    return maxLab;
+}
+
+inline void fillLinearRun1Based(keel::f64 *&cursor, keel::usize base0, keel::usize len) noexcept
+{
+    keel::f64 *dst = cursor;
+    const keel::usize idx1 = base0 + 1;
+    for (keel::usize i = 0; i < len; ++i)
+        dst[i] = keel::as<keel::f64>(idx1 + i);
+    cursor = dst + len;
+}
+
+struct IntensityReader {
+    const Value *val = nullptr;
+    const keel::f64 *f64p = nullptr;
+    const keel::f32 *f32p = nullptr;
+    const keel::u8 *u8p = nullptr;
+    ValueType kind = ValueType::DOUBLE;
+
+    IntensityReader() noexcept = default;
+    IntensityReader(const Value &v, keel::usize minNumel) : val(&v), kind(v.type())
+    {
+        if (v.numel() >= minNumel) {
+            if      (kind == ValueType::DOUBLE)  f64p = v.doubleData();
+            else if (kind == ValueType::SINGLE)  f32p = v.singleData();
+            else if (kind == ValueType::UINT8)   u8p  = v.uint8Data();
+            else if (kind == ValueType::LOGICAL) u8p  = v.logicalData();
+        }
+    }
+
+    [[nodiscard]] keel::f64 read(keel::usize idx) const
+    {
+        if (f64p) return f64p[idx];
+        if (u8p)  return keel::as<keel::f64>(u8p[idx]);
+        if (f32p) return keel::as<keel::f64>(f32p[idx]);
+        return val->elemAsDouble(idx);
+    }
+};
 
 void bwconncomp_argcheck(const Value &BW)
 {
@@ -249,14 +374,13 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize W = BW.dims().cols();
     const keel::usize N = H * W;
     auto fg = view_bw_col_major(BW, mr);
-    keel::Array<keel::i32> L(N, 0, mr);
-    keel::i32 K = 0;
+    keel::image::BwColumnRunsResult rres(mr);
     if (N > 0) {
-        const auto kres = keel::image::bwlabel_2d(
-            keel::MatRef<keel::u8>(fg.span(), H, W), conn,
-            keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
-        K = kres.value_or(0);
+        auto r = keel::image::bw_column_runs_2d(
+            keel::MatRef<keel::u8>(fg.span(), H, W), conn, mr);
+        if (r.is_ok()) rres = keel::move(*r);
     }
+    const keel::i32 K = rres.num_labels;
 
     auto cc = Value::structArray(1, 1, mr);
     auto &el = cc.structArrayElem(0);
@@ -268,19 +392,24 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     el.put(keel::String::from("ImageSize"), keel::move(sz));
     el.put(keel::String::from("NumObjects"), Value::scalar(keel::as<keel::f64>(K), mr));
 
-    Value pixList = Value::cell(1, keel::as<keel::usize>(K), mr);
-    if (K > 0) {
-        keel::Array<keel::Array<keel::i32>> lists(keel::as<keel::usize>(K));
-        for (keel::usize i = 0; i < N; ++i) {
-            const keel::i32 lab = L[i];
-            if (lab > 0) lists[keel::as<keel::usize>(lab - 1)].push_back(keel::as<keel::i32>(i + 1));
+    const keel::usize ku = keel::as<keel::usize>(K);
+    Value pixList = Value::cell(1, ku, mr);
+    if (ku > 0) {
+        keel::Allocator *a = mr ? mr : keel::default_allocator();
+        keel::Array<keel::usize> counts(ku, 0, a);
+        for (const auto &run : rres.runs) {
+            counts[keel::as<keel::usize>(run.label - 1)] +=
+                keel::as<keel::usize>(run.r1 - run.r0 + 1);
         }
-        for (keel::usize k = 0; k < keel::as<keel::usize>(K); ++k) {
-            const auto &v = lists[k];
-            Value col = Value::matrix(v.size(), 1, ValueType::DOUBLE, mr);
-            keel::f64 *cd = col.doubleDataMut();
-            for (keel::usize i = 0; i < v.size(); ++i) cd[i] = keel::as<keel::f64>(v[i]);
-            pixList.cellAt(k) = keel::move(col);
+        keel::Array<keel::f64 *> ptrs(ku, nullptr, a);
+        for (keel::usize k = 0; k < ku; ++k) {
+            pixList.cellAt(k) = Value::matrixUninit(counts[k], 1, ValueType::DOUBLE, mr);
+            ptrs[k] = pixList.cellAt(k).doubleDataMut();
+        }
+        for (const auto &run : rres.runs) {
+            fillLinearRun1Based(ptrs[keel::as<keel::usize>(run.label - 1)],
+                                keel::as<keel::usize>(run.c) * H + keel::as<keel::usize>(run.r0),
+                                keel::as<keel::usize>(run.r1 - run.r0 + 1));
         }
     }
     el.put(keel::String::from("PixelIdxList"), keel::move(pixList));
@@ -421,6 +550,170 @@ Value bwboundaries(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *Nout
     return cellCol;
 }
 
+namespace {
+
+struct IntensityAcc {
+    keel::f64 sumI = 0.0;
+    keel::f64 sumIx = 0.0;
+    keel::f64 sumIy = 0.0;
+    keel::f64 maxI = -keel::Limits<keel::f64>::infinity();
+    keel::f64 minI =  keel::Limits<keel::f64>::infinity();
+};
+
+struct RegionPixelOutputs {
+    keel::Array<Value> pixIdxVals;
+    keel::Array<Value> pixListVals;
+    keel::Array<Value> pixValVals;
+    keel::Array<IntensityAcc> iAcc;
+    keel::Array<keel::f64 *> pixIdxCur;
+    keel::Array<keel::f64 *> pixListColCur;
+    keel::Array<keel::f64 *> pixListRowCur;
+    keel::Array<keel::f64 *> pixValCur;
+
+    explicit RegionPixelOutputs(keel::Allocator *a) noexcept
+        : pixIdxVals(a), pixListVals(a), pixValVals(a), iAcc(a),
+          pixIdxCur(a), pixListColCur(a), pixListRowCur(a), pixValCur(a) {}
+
+    void init(keel::ArrayRef<keel::image::RegionProps2D> props,
+              bool wPixIdx, bool wPixList, bool needIntensity, bool wPixVal,
+              keel::Allocator *mr)
+    {
+        const keel::usize K = props.size();
+        if (wPixIdx) {
+            pixIdxVals.resize(K);
+            pixIdxCur.assign(K, nullptr);
+            for (keel::usize k = 0; k < K; ++k) {
+                const keel::usize P = keel::as<keel::usize>(props[k].area);
+                pixIdxVals[k] = Value::matrixUninit(P, 1, ValueType::DOUBLE, mr);
+                pixIdxCur[k] = pixIdxVals[k].doubleDataMut();
+            }
+        }
+        if (wPixList) {
+            pixListVals.resize(K);
+            pixListColCur.assign(K, nullptr);
+            pixListRowCur.assign(K, nullptr);
+            for (keel::usize k = 0; k < K; ++k) {
+                const keel::usize P = keel::as<keel::usize>(props[k].area);
+                pixListVals[k] = Value::matrixUninit(P, 2, ValueType::DOUBLE, mr);
+                keel::f64 *base = pixListVals[k].doubleDataMut();
+                pixListColCur[k] = base;
+                pixListRowCur[k] = base ? (base + P) : nullptr;
+            }
+        }
+        if (needIntensity) {
+            iAcc.assign(K, IntensityAcc{});
+            if (wPixVal) {
+                pixValVals.resize(K);
+                pixValCur.assign(K, nullptr);
+                for (keel::usize k = 0; k < K; ++k) {
+                    const keel::usize P = keel::as<keel::usize>(props[k].area);
+                    pixValVals[k] = Value::matrixUninit(P, 1, ValueType::DOUBLE, mr);
+                    pixValCur[k] = pixValVals[k].doubleDataMut();
+                }
+            }
+        }
+    }
+
+    void populateFromRuns(keel::ArrayRef<keel::image::BwColumnRun> runs, keel::usize H, keel::usize N,
+                          bool wPixIdx, bool wPixList, bool needIntensity, bool wWCent, bool wPixVal,
+                          const Value &intensity)
+    {
+        if (wPixIdx && !wPixList && !needIntensity) {
+            for (const auto &run : runs) {
+                fillLinearRun1Based(pixIdxCur[keel::as<keel::usize>(run.label - 1)],
+                                    keel::as<keel::usize>(run.c) * H + keel::as<keel::usize>(run.r0),
+                                    keel::as<keel::usize>(run.r1 - run.r0 + 1));
+            }
+            return;
+        }
+
+        IntensityReader iread;
+        if (needIntensity)
+            iread = IntensityReader(intensity, N);
+
+        for (const auto &run : runs) {
+            const keel::usize k = keel::as<keel::usize>(run.label - 1);
+            const keel::usize col0 = keel::as<keel::usize>(run.c);
+            const keel::usize r0 = keel::as<keel::usize>(run.r0);
+            const keel::usize len = keel::as<keel::usize>(run.r1 - run.r0 + 1);
+            const keel::usize base0 = col0 * H + r0;
+            const keel::f64 x1 = keel::as<keel::f64>(col0 + 1);
+
+            if (wPixIdx)
+                fillLinearRun1Based(pixIdxCur[k], base0, len);
+            if (wPixList) {
+                keel::fill_n(pixListColCur[k], len, x1);
+                pixListColCur[k] += len;
+                fillLinearRun1Based(pixListRowCur[k], r0, len);
+            }
+            if (needIntensity) {
+                auto &acc = iAcc[k];
+                keel::f64 *pv = wPixVal ? pixValCur[k] : nullptr;
+                keel::f64 runSumI = 0.0;
+                const keel::usize r1Base = r0 + 1;
+                for (keel::usize i = 0; i < len; ++i) {
+                    const keel::f64 iv = iread.read(base0 + i);
+                    runSumI += iv;
+                    if (iv > acc.maxI) acc.maxI = iv;
+                    if (iv < acc.minI) acc.minI = iv;
+                    if (wWCent)
+                        acc.sumIy += iv * keel::as<keel::f64>(r1Base + i);
+                    if (pv)
+                        pv[i] = iv;
+                }
+                acc.sumI += runSumI;
+                if (wWCent)
+                    acc.sumIx += runSumI * x1;
+                if (pv)
+                    pixValCur[k] = pv + len;
+            }
+        }
+    }
+
+    void populateFromLabels(keel::ArrayRef<keel::i32> L, keel::usize H, keel::usize W, keel::usize K,
+                            bool wPixIdx, bool wPixList, bool needIntensity, bool wWCent, bool wPixVal,
+                            const Value &intensity)
+    {
+        IntensityReader iread;
+        if (needIntensity)
+            iread = IntensityReader(intensity, H * W);
+
+        const keel::i32 *ld = L.data();
+        for (keel::usize c = 0; c < W; ++c) {
+            const keel::usize colOff = c * H;
+            const keel::f64 x1 = keel::as<keel::f64>(c + 1);
+            for (keel::usize r = 0; r < H; ++r) {
+                const keel::usize z = colOff + r;
+                const keel::i32 lab = ld[z];
+                if (lab <= 0 || keel::as<keel::usize>(lab) > K) continue;
+                const keel::usize k = keel::as<keel::usize>(lab - 1);
+                const keel::f64 y1 = keel::as<keel::f64>(r + 1);
+                if (wPixIdx)
+                    *pixIdxCur[k]++ = keel::as<keel::f64>(z + 1);
+                if (wPixList) {
+                    *pixListColCur[k]++ = x1;
+                    *pixListRowCur[k]++ = y1;
+                }
+                if (needIntensity) {
+                    auto &acc = iAcc[k];
+                    const keel::f64 iv = iread.read(z);
+                    acc.sumI += iv;
+                    if (iv > acc.maxI) acc.maxI = iv;
+                    if (iv < acc.minI) acc.minI = iv;
+                    if (wWCent) {
+                        acc.sumIx += iv * x1;
+                        acc.sumIy += iv * y1;
+                    }
+                    if (wPixVal)
+                        *pixValCur[k]++ = iv;
+                }
+            }
+        }
+    }
+};
+
+} // namespace
+
 Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
                   const Value &intensity, keel::Allocator *mr)
 {
@@ -468,15 +761,11 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
     if (wEllipse) flags = flags | keel::image::RegionPropFlags::Ellipse;
     if (wPerim)   flags = flags | keel::image::RegionPropFlags::Perimeter;
 
-    bool looksLabelled = false;
-    if (!BW_or_L.isLogical()) {
-        for (keel::usize i = 0; i < N; ++i) {
-            if (BW_or_L.elemAsDouble(i) > 1.5) { looksLabelled = true; break; }
-        }
-    }
+    const bool looksLabelled = has_label_gt_one(BW_or_L);
 
     keel::Array<keel::image::RegionProps2D> props(mr);
-    keel::Array<keel::Array<keel::i64>> pixIdx;
+    keel::Array<keel::image::BwColumnRun> runs(mr);
+    keel::Array<keel::i32> L(mr);
     if (!looksLabelled && !needPixels) {
         auto fg = view_bw_col_major(BW_or_L, mr);
         auto props_res = keel::image::region_props_bw_2d(
@@ -485,49 +774,49 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
             return Value::structArray(0, 1, mr);
         }
         props = keel::move(*props_res);
-    } else {
-        keel::Array<keel::i32> L(N, 0, mr);
-        keel::i32 K = 0;
-        if (looksLabelled) {
-            for (keel::usize i = 0; i < N; ++i) {
-                const keel::i32 v = keel::as<keel::i32>(keel::round(BW_or_L.elemAsDouble(i)));
-                L[i] = v;
-                if (v > K) K = v;
-            }
-        } else {
-            auto fg = view_bw_col_major(BW_or_L, mr);
-            const auto kres = keel::image::bwlabel_2d(
-                keel::MatRef<keel::u8>(fg.span(), H, W), 8,
-                keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
-            K = kres.value_or(0);
+    } else if (!looksLabelled) {
+        auto fg = view_bw_col_major(BW_or_L, mr);
+        auto rres = keel::image::region_props_bw_runs_2d(
+            keel::MatRef<keel::u8>(fg.span(), H, W), 8, flags, mr);
+        if (!rres.is_ok()) {
+            return Value::structArray(0, 1, mr);
         }
-        if (K == 0) {
+        props = keel::move(rres->props);
+        runs = keel::move(rres->runs);
+    } else {
+        L.resize(N);
+        const keel::i32 K_lab = extract_rounded_labels(BW_or_L, L.as_mut_ref());
+        if (K_lab <= 0) {
             return Value::structArray(0, 1, mr);
         }
         auto props_res = keel::image::region_props_2d(
-            keel::MatRef<keel::i32>(L.as_ref(), H, W), K, flags, mr);
+            keel::MatRef<keel::i32>(L.as_ref(), H, W), K_lab, flags, mr);
         if (!props_res.is_ok()) {
-            return Value::structArray(keel::as<keel::usize>(K), 1, mr);
+            return Value::structArray(keel::as<keel::usize>(K_lab), 1, mr);
         }
         props = keel::move(*props_res);
-        if (needPixels) {
-            pixIdx.resize(keel::as<keel::usize>(K));
-            for (keel::usize i = 0; i < N; ++i) {
-                const keel::i32 lab = L[i];
-                if (lab > 0 && lab <= K) {
-                    pixIdx[keel::as<keel::usize>(lab - 1)].push_back(keel::as<keel::i64>(i + 1));
-                }
-            }
-        }
     }
 
     const keel::usize K = props.size();
     Value sa = Value::structArray(K, 1, mr);
     if (K == 0) return sa;
 
-    for (keel::usize idx = 0; idx < keel::as<keel::usize>(K); ++idx) {
+    RegionPixelOutputs pixOut(mr ? mr : keel::default_allocator());
+    if (needPixels) {
+        pixOut.init(props.as_ref(), wPixIdx, wPixList, needIntensity, wPixVal, mr);
+        if (!looksLabelled) {
+            pixOut.populateFromRuns(runs.as_ref(), H, N, wPixIdx, wPixList,
+                                    needIntensity, wWCent, wPixVal, intensity);
+        } else {
+            pixOut.populateFromLabels(L.as_ref(), H, W, K, wPixIdx, wPixList,
+                                      needIntensity, wWCent, wPixVal, intensity);
+        }
+    }
+
+    for (keel::usize idx = 0; idx < K; ++idx) {
         auto &el = sa.structArrayElem(idx);
         const auto &p = props[idx];
+        const keel::usize P = keel::as<keel::usize>(p.area);
         if (wArea)
             el.put(keel::String::from("Area"), Value::scalar(keel::as<keel::f64>(p.area), mr));
         if (wCent) {
@@ -553,59 +842,23 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
         if (wOrient) el.put(keel::String::from("Orientation"), Value::scalar(p.orientation_deg, mr));
 
         if (needPixels) {
-            const auto &idxList = pixIdx[idx];
-            const keel::usize P = idxList.size();
-            if (wPixIdx) {
-                Value pil = Value::matrix(P, 1, ValueType::DOUBLE, mr);
-                keel::f64 *pd = pil.doubleDataMut();
-                for (keel::usize i = 0; i < P; ++i) pd[i] = keel::as<keel::f64>(idxList[i]);
-                el.put(keel::String::from("PixelIdxList"), keel::move(pil));
-            }
-            if (wPixList) {
-                Value plv = Value::matrix(P, 2, ValueType::DOUBLE, mr);
-                keel::f64 *pl = plv.doubleDataMut();
-                for (keel::usize i = 0; i < P; ++i) {
-                    const keel::i64 z = idxList[i] - 1;
-                    pl[i]     = keel::as<keel::f64>(z / keel::as<keel::i64>(H) + 1);
-                    pl[P + i] = keel::as<keel::f64>(z % keel::as<keel::i64>(H) + 1);
-                }
-                el.put(keel::String::from("PixelList"), keel::move(plv));
-            }
+            if (wPixIdx)
+                el.put(keel::String::from("PixelIdxList"), keel::move(pixOut.pixIdxVals[idx]));
+            if (wPixList)
+                el.put(keel::String::from("PixelList"), keel::move(pixOut.pixListVals[idx]));
             if (needIntensity) {
-                keel::f64 sumI = 0.0, sumIx = 0.0, sumIy = 0.0;
-                keel::f64 maxI = -keel::Limits<keel::f64>::infinity();
-                keel::f64 minI =  keel::Limits<keel::f64>::infinity();
-                Value pvv;
-                keel::f64 *pv = nullptr;
-                if (wPixVal) {
-                    pvv = Value::matrix(P, 1, ValueType::DOUBLE, mr);
-                    pv = pvv.doubleDataMut();
-                }
-                for (keel::usize i = 0; i < P; ++i) {
-                    const keel::i64 z = idxList[i] - 1;
-                    const keel::f64 iv = intensity.elemAsDouble(keel::as<keel::usize>(z));
-                    sumI += iv;
-                    if (iv > maxI) maxI = iv;
-                    if (iv < minI) minI = iv;
-                    if (wWCent) {
-                        const keel::i64 row0 = z % keel::as<keel::i64>(H);
-                        const keel::i64 col0 = z / keel::as<keel::i64>(H);
-                        sumIx += iv * keel::as<keel::f64>(col0 + 1);
-                        sumIy += iv * keel::as<keel::f64>(row0 + 1);
-                    }
-                    if (pv) pv[i] = iv;
-                }
+                const auto &acc = pixOut.iAcc[idx];
                 if (wMeanI) el.put(keel::String::from("MeanIntensity"),
-                                   Value::scalar(P ? sumI / keel::as<keel::f64>(P) : 0.0, mr));
-                if (wMaxI)  el.put(keel::String::from("MaxIntensity"), Value::scalar(maxI, mr));
-                if (wMinI)  el.put(keel::String::from("MinIntensity"), Value::scalar(minI, mr));
+                                   Value::scalar(P ? acc.sumI / keel::as<keel::f64>(P) : 0.0, mr));
+                if (wMaxI)  el.put(keel::String::from("MaxIntensity"), Value::scalar(acc.maxI, mr));
+                if (wMinI)  el.put(keel::String::from("MinIntensity"), Value::scalar(acc.minI, mr));
                 if (wWCent) {
                     Value wc = Value::matrix(1, 2, ValueType::DOUBLE, mr);
-                    wc.doubleDataMut()[0] = (sumI != 0.0) ? sumIx / sumI : 0.0;
-                    wc.doubleDataMut()[1] = (sumI != 0.0) ? sumIy / sumI : 0.0;
+                    wc.doubleDataMut()[0] = (acc.sumI != 0.0) ? acc.sumIx / acc.sumI : 0.0;
+                    wc.doubleDataMut()[1] = (acc.sumI != 0.0) ? acc.sumIy / acc.sumI : 0.0;
                     el.put(keel::String::from("WeightedCentroid"), keel::move(wc));
                 }
-                if (wPixVal) el.put(keel::String::from("PixelValues"), keel::move(pvv));
+                if (wPixVal) el.put(keel::String::from("PixelValues"), keel::move(pixOut.pixValVals[idx]));
             }
         }
     }
