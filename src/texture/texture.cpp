@@ -1,11 +1,11 @@
 // toolboxes/image/src/texture/texture.cpp
 //
-// Texture Analysis — graycomatrix + graycoprops delegating to keel::image.
+// Texture Analysis — graycomatrix + graycoprops delegating to stem::image.
 
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <numkit/image/texture/texture.hpp>
 
@@ -38,7 +38,7 @@ Value graycomatrix(const Value &I, keel::i32 numLevels, keel::i32 offR, keel::i3
 
     Value G = Value::matrix(nl, nl, ValueType::DOUBLE, mr);
     if (R == 0 || C == 0) return G;
-    (void)keel::image::graycomatrix(
+    (void)stem::image::graycomatrix(
         keel::MatRef<keel::f64>(img.as_ref(), R, C), numLevels, offR, offC, gLow, gHigh,
         symmetric,
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(G.doubleDataMut(), nl * nl), nl, nl),
@@ -58,7 +58,7 @@ Value graycoprops(const Value &G, keel::Allocator *mr)
     keel::Array<keel::f64> gv(L * L, 0.0, scratch.allocator());
     for (keel::usize i = 0; i < L * L; ++i) gv[i] = G.elemAsDouble(i);
 
-    const auto props_res = keel::image::graycoprops(keel::MatRef<keel::f64>(gv.as_ref(), L, L));
+    const auto props_res = stem::image::graycoprops(keel::MatRef<keel::f64>(gv.as_ref(), L, L));
     if (!props_res.is_ok())
         throw Error("graycoprops: GLCM has zero total mass",
                     0, 0, "graycoprops", "", "numkit:graycoprops:zeroSum");

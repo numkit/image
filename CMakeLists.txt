@@ -135,24 +135,29 @@ if(NOT TARGET numkit_signal_core)
     endif()
 endif()
 
-# Dependency: keel::image (zero-STL image processing kernels)
-if(NOT TARGET keel::image)
-    find_package(keel_image QUIET CONFIG)
-    if(TARGET keel::keel_image AND NOT TARGET keel::image)
-        add_library(keel::image ALIAS keel::keel_image)
+# Dependency: stem::image (zero-STL image processing kernels)
+if(NOT TARGET stem::image)
+    find_package(stem_image QUIET CONFIG)
+    if(TARGET stem::stem_image AND NOT TARGET stem::image)
+        add_library(stem::image ALIAS stem::stem_image)
     endif()
 endif()
-if(NOT TARGET keel::image)
-    set(KEEL_IMAGE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/image/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_IMAGE)
-        set(FETCHCONTENT_SOURCE_DIR_KEEL_IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/image" CACHE PATH "Local keel_image checkout")
+if(NOT TARGET stem::image)
+    set(STEM_IMAGE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(STEM_IMAGE_WITH_HIGHWAY ${NUMKIT_WITH_SIMD} CACHE BOOL "" FORCE)
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_STEM_IMAGE)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../stemcpp/image/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_STEM_IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/../../../stemcpp/image" CACHE PATH "Local stem_image checkout")
+        elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../stemcpp/image/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_STEM_IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/../../stemcpp/image" CACHE PATH "Local stem_image checkout")
+        endif()
     endif()
     FetchContent_Declare(
-        keel_image
-        GIT_REPOSITORY https://github.com/keelcpp/image.git
-        GIT_TAG        53285e6e5cf4d90195d742fbb787dbf0fbaa91b6
+        stem_image
+        GIT_REPOSITORY https://github.com/stemcpp/image.git
+        GIT_TAG        83b1f4c937e02104fbe29263f61c976d3f2ae992
     )
-    FetchContent_MakeAvailable(keel_image)
+    FetchContent_MakeAvailable(stem_image)
 endif()
 
 file(GLOB_RECURSE IMAGE_COMPUTE_SOURCES
@@ -191,7 +196,7 @@ target_include_directories(numkit_image_core
 
 target_link_libraries(numkit_image_core
     PUBLIC numkit_value numkit_sys numkit_ops numkit_signal_core
-    PRIVATE keel::image
+    PRIVATE stem::image
 )
 
 if(NUMKIT_WITH_SIMD)

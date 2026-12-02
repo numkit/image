@@ -1,7 +1,7 @@
 // toolboxes/image/src/geom/geom.cpp
 //
 // Geometric transforms (imresize, imresize3, imcrop, imcrop3, imrotate,
-// imtranslate, axes2pix, impyramid), delegating numerical kernels to keel::image.
+// imtranslate, axes2pix, impyramid), delegating numerical kernels to stem::image.
 
 #include <keel/arena.h>
 #include <keel/math.h>
@@ -9,7 +9,7 @@
 #include <keel/complex.h>
 #include <keel/core.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
 
@@ -70,28 +70,28 @@ bool methodIsNearest(keel::StringRef m)
     return m.is_one_of_ignore_ascii_case({"nearest", "near", "n"});
 }
 
-keel::image::ResizeKernel parseResize2Kernel(keel::StringRef m)
+stem::image::ResizeKernel parseResize2Kernel(keel::StringRef m)
 {
-    if (methodIsNearest(m)) return keel::image::ResizeKernel::Nearest;
+    if (methodIsNearest(m)) return stem::image::ResizeKernel::Nearest;
     if (m.equals_ignore_ascii_case("box"))
-        return keel::image::ResizeKernel::Box;
+        return stem::image::ResizeKernel::Box;
     if (m.is_one_of_ignore_ascii_case({"bilinear", "linear", "triangle"}))
-        return keel::image::ResizeKernel::Triangle;
+        return stem::image::ResizeKernel::Triangle;
     if (m.equals_ignore_ascii_case("lanczos2"))
-        return keel::image::ResizeKernel::Lanczos2;
+        return stem::image::ResizeKernel::Lanczos2;
     if (m.equals_ignore_ascii_case("lanczos3"))
-        return keel::image::ResizeKernel::Lanczos3;
-    return keel::image::ResizeKernel::Cubic;
+        return stem::image::ResizeKernel::Lanczos3;
+    return stem::image::ResizeKernel::Cubic;
 }
 
-keel::image::ResizeKernel parseResize3Kernel(keel::StringRef m)
+stem::image::ResizeKernel parseResize3Kernel(keel::StringRef m)
 {
-    if (m.equals_ignore_ascii_case("nearest"))                                  return keel::image::ResizeKernel::Nearest;
-    if (m.equals_ignore_ascii_case("box"))                                      return keel::image::ResizeKernel::Box;
-    if (m.is_one_of_ignore_ascii_case({"triangle", "linear", "bilinear"}))      return keel::image::ResizeKernel::Triangle;
-    if (m.is_one_of_ignore_ascii_case({"cubic", "bicubic"}))                    return keel::image::ResizeKernel::Cubic;
-    if (m.equals_ignore_ascii_case("lanczos2"))                                 return keel::image::ResizeKernel::Lanczos2;
-    if (m.equals_ignore_ascii_case("lanczos3"))                                 return keel::image::ResizeKernel::Lanczos3;
+    if (m.equals_ignore_ascii_case("nearest"))                                  return stem::image::ResizeKernel::Nearest;
+    if (m.equals_ignore_ascii_case("box"))                                      return stem::image::ResizeKernel::Box;
+    if (m.is_one_of_ignore_ascii_case({"triangle", "linear", "bilinear"}))      return stem::image::ResizeKernel::Triangle;
+    if (m.is_one_of_ignore_ascii_case({"cubic", "bicubic"}))                    return stem::image::ResizeKernel::Cubic;
+    if (m.equals_ignore_ascii_case("lanczos2"))                                 return stem::image::ResizeKernel::Lanczos2;
+    if (m.equals_ignore_ascii_case("lanczos3"))                                 return stem::image::ResizeKernel::Lanczos3;
     throw Error(keel::format("imresize3: unknown method '{}'", m),
                 0, 0, "imresize3", "", "numkit:imresize3:method");
 }
@@ -167,12 +167,12 @@ Value imresize(const Value &A, keel::usize outH, keel::usize outW, keel::StringR
     keel::Array<keel::f64> in_buf(scratch.allocator());
     copyInToF64(A, in_buf);
     keel::Array<keel::f64> out_buf(outH * outW * s.C, 0.0, scratch.allocator());
-    keel::image::Resize2DOptions opts{};
+    stem::image::Resize2DOptions opts{};
     opts.scale_y = keel::as<keel::f64>(outH) / keel::as<keel::f64>(s.H);
     opts.scale_x = keel::as<keel::f64>(outW) / keel::as<keel::f64>(s.W);
     opts.kernel = parseResize2Kernel(method);
     opts.antialias = true;
-    (void)keel::image::resize_2d(
+    (void)stem::image::resize_2d(
         keel::VolRef<keel::f64>(in_buf.as_ref(), s.H, s.W, s.C), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C),
         scratch.allocator());
@@ -200,12 +200,12 @@ Value imresize(const Value &A, keel::f64 scale, keel::StringRef method, keel::Al
     keel::Array<keel::f64> in_buf(scratch.allocator());
     copyInToF64(A, in_buf);
     keel::Array<keel::f64> out_buf(outH * outW * s.C, 0.0, scratch.allocator());
-    keel::image::Resize2DOptions opts{};
+    stem::image::Resize2DOptions opts{};
     opts.scale_y = scale;
     opts.scale_x = scale;
     opts.kernel = parseResize2Kernel(method);
     opts.antialias = true;
-    (void)keel::image::resize_2d(
+    (void)stem::image::resize_2d(
         keel::VolRef<keel::f64>(in_buf.as_ref(), s.H, s.W, s.C), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C),
         scratch.allocator());
@@ -327,12 +327,12 @@ Value imcrop3(const Value &V, const Value &cuboid, keel::Allocator *mr)
 
 namespace {
 
-keel::image::RotateInterp parseRotateInterp(keel::StringRef m)
+stem::image::RotateInterp parseRotateInterp(keel::StringRef m)
 {
-    if (methodIsNearest(m)) return keel::image::RotateInterp::Nearest;
+    if (methodIsNearest(m)) return stem::image::RotateInterp::Nearest;
     if (m.is_one_of_ignore_ascii_case({"bicubic", "cubic"}))
-        return keel::image::RotateInterp::Bicubic;
-    return keel::image::RotateInterp::Bilinear;
+        return stem::image::RotateInterp::Bicubic;
+    return stem::image::RotateInterp::Bilinear;
 }
 
 } // anonymous
@@ -344,7 +344,7 @@ Value imrotate(const Value &A, keel::f64 angle, keel::StringRef method, keel::St
     const auto interp = parseRotateInterp(method);
     const bool isCrop = bbox.equals_ignore_ascii_case("crop");
 
-    const auto outDims = keel::image::rotate_2d_dims(s.H, s.W, angle, isCrop);
+    const auto outDims = stem::image::rotate_2d_dims(s.H, s.W, angle, isCrop);
     const keel::usize outH = outDims.height;
     const keel::usize outW = outDims.width;
     if (s.H == 0 || s.W == 0 || outH == 0 || outW == 0)
@@ -354,7 +354,7 @@ Value imrotate(const Value &A, keel::f64 angle, keel::StringRef method, keel::St
     keel::Array<keel::f64> in_buf(scratch.allocator());
     copyInToF64(A, in_buf);
     keel::Array<keel::f64> out_buf(outH * outW * s.C, 0.0, scratch.allocator());
-    (void)keel::image::rotate_2d(
+    (void)stem::image::rotate_2d(
         keel::VolRef<keel::f64>(in_buf.as_ref(), s.H, s.W, s.C), angle, interp, isCrop,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C));
     Value B = makeOut(outH, outW, s.C, t, mr);
@@ -371,7 +371,7 @@ Value imtranslate(const Value &A, keel::f64 dx, keel::f64 dy, keel::Allocator *m
     keel::Array<keel::f64> in_buf(scratch.allocator());
     copyInToF64(A, in_buf);
     keel::Array<keel::f64> out_buf(s.H * s.W * s.C, 0.0, scratch.allocator());
-    (void)keel::image::translate_2d(
+    (void)stem::image::translate_2d(
         keel::VolRef<keel::f64>(in_buf.as_ref(), s.H, s.W, s.C), dx, dy,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), s.H, s.W, s.C));
     Value B = makeOut(s.H, s.W, s.C, t, mr);
@@ -450,12 +450,12 @@ Value impyramid(const Value &A, keel::StringRef type, keel::Allocator *mr)
     copyInToF64(A, in_buf);
     keel::Array<keel::f64> out_buf(Hout * Wout * s.C, 0.0, scratch.allocator());
     if (reduce) {
-        (void)keel::image::pyramid_reduce_2d(
+        (void)stem::image::pyramid_reduce_2d(
             keel::VolRef<keel::f64>(in_buf.as_ref(), s.H, s.W, s.C),
             keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), Hout, Wout, s.C),
             scratch.allocator());
     } else {
-        (void)keel::image::pyramid_expand_2d(
+        (void)stem::image::pyramid_expand_2d(
             keel::VolRef<keel::f64>(in_buf.as_ref(), s.H, s.W, s.C),
             keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), Hout, Wout, s.C),
             scratch.allocator());
@@ -485,13 +485,13 @@ Value imresize3_core(const Value &V,
     keel::Array<keel::f64> in_buf(scratch.allocator());
     copyInToF64(V, in_buf);
     keel::Array<keel::f64> out_buf(outR * outC * outD, 0.0, scratch.allocator());
-    keel::image::Resize3DOptions opts{};
+    stem::image::Resize3DOptions opts{};
     opts.scale_y = scaleY;
     opts.scale_x = scaleX;
     opts.scale_z = scaleZ;
     opts.kernel = k;
     opts.antialias = antialias;
-    (void)keel::image::resize_3d(
+    (void)stem::image::resize_3d(
         keel::VolRef<keel::f64>(in_buf.as_ref(), inR, inC, inD), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outR, outC, outD),
         scratch.allocator());

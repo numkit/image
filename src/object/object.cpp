@@ -2,12 +2,12 @@
 //
 // Thin Value/argcheck wrappers delegating 2D/3D gradients, edge detection
 // (Sobel/Prewitt/Roberts/LoG/ZeroCross/Canny), cornermetric/corner, Hough
-// transform/peaks/lines, and imfindcircles to keel::image.
+// transform/peaks/lines, and imfindcircles to stem::image.
 
 #include <keel/core.h>
 #include <keel/algo.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/array.h>
 #include <keel/ref.h>
@@ -54,12 +54,12 @@ keel::Array<keel::u8> extract_bw(const Value &BW, keel::Allocator *mr)
     return out;
 }
 
-keel::image::GradientMethod parse_grad_method_2d(keel::StringRef method)
+stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method)
 {
-    if (method == "prewitt")      return keel::image::GradientMethod::Prewitt;
-    if (method == "central")      return keel::image::GradientMethod::Central;
-    if (method == "intermediate") return keel::image::GradientMethod::Intermediate;
-    return keel::image::GradientMethod::Sobel;
+    if (method == "prewitt")      return stem::image::GradientMethod::Prewitt;
+    if (method == "central")      return stem::image::GradientMethod::Central;
+    if (method == "intermediate") return stem::image::GradientMethod::Intermediate;
+    return stem::image::GradientMethod::Sobel;
 }
 
 Value zeros_like(const Value &V, ValueType t, keel::Allocator *mr)
@@ -134,7 +134,7 @@ imgradientxy(const Value &I, keel::StringRef method, keel::Allocator *mr)
     Value Gy = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0) return keel::make_tuple(keel::move(Gx), keel::move(Gy));
     auto in = extract_double(I, mr);
-    (void)keel::image::imgradientxy_2d(
+    (void)stem::image::imgradientxy_2d(
         keel::MatRef<keel::f64>(in.as_ref(), H, W), parse_grad_method_2d(method),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), H * W), H, W),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), H * W), H, W));
@@ -147,11 +147,11 @@ imgradientxyz(const Value &V, keel::StringRef method, keel::Allocator *mr)
     if (!V.dims().is3D())
         throw Error("imgradientxyz: V must be 3-D",
                     0, 0, "imgradientxyz", "", "numkit:imgradientxyz:rank");
-    keel::image::GradientMethod gm;
-    if      (method == "sobel")        gm = keel::image::GradientMethod::Sobel;
-    else if (method == "prewitt")      gm = keel::image::GradientMethod::Prewitt;
-    else if (method == "central")      gm = keel::image::GradientMethod::Central;
-    else if (method == "intermediate") gm = keel::image::GradientMethod::Intermediate;
+    stem::image::GradientMethod gm;
+    if      (method == "sobel")        gm = stem::image::GradientMethod::Sobel;
+    else if (method == "prewitt")      gm = stem::image::GradientMethod::Prewitt;
+    else if (method == "central")      gm = stem::image::GradientMethod::Central;
+    else if (method == "intermediate") gm = stem::image::GradientMethod::Intermediate;
     else
         throw Error("imgradientxyz: method must be 'sobel', 'prewitt', 'central', or 'intermediate'",
                     0, 0, "imgradientxyz", "", "numkit:imgradientxyz:method");
@@ -164,7 +164,7 @@ imgradientxyz(const Value &V, keel::StringRef method, keel::Allocator *mr)
     Value Gz = Value::matrix3d(H, W, D, ValueType::DOUBLE, mr);
     if (N > 0) {
         auto in = extract_double(V, mr);
-        (void)keel::image::imgradientxyz_3d(
+        (void)stem::image::imgradientxyz_3d(
             keel::VolRef<keel::f64>(in.as_ref(), H, W, D), gm,
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), N), H, W, D),
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), N), H, W, D),
@@ -253,12 +253,12 @@ Value edge(const Value &I, keel::StringRef methodRaw, keel::f64 thresh_lo, keel:
            keel::Allocator *mr)
 {
     keel::String method = toLowerAscii(methodRaw);
-    keel::image::EdgeMethod em = keel::image::EdgeMethod::Sobel;
-    if      (method == "prewitt")   em = keel::image::EdgeMethod::Prewitt;
-    else if (method == "roberts")   em = keel::image::EdgeMethod::Roberts;
-    else if (method == "log")       em = keel::image::EdgeMethod::Log;
-    else if (method == "zerocross") em = keel::image::EdgeMethod::ZeroCross;
-    else if (method == "canny")     em = keel::image::EdgeMethod::Canny;
+    stem::image::EdgeMethod em = stem::image::EdgeMethod::Sobel;
+    if      (method == "prewitt")   em = stem::image::EdgeMethod::Prewitt;
+    else if (method == "roberts")   em = stem::image::EdgeMethod::Roberts;
+    else if (method == "log")       em = stem::image::EdgeMethod::Log;
+    else if (method == "zerocross") em = stem::image::EdgeMethod::ZeroCross;
+    else if (method == "canny")     em = stem::image::EdgeMethod::Canny;
 
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
@@ -266,19 +266,19 @@ Value edge(const Value &I, keel::StringRef methodRaw, keel::f64 thresh_lo, keel:
     if (H == 0 || W == 0) return out;
     keel::MutMatRef<keel::u8> out_ref(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W);
     if (I.type() == ValueType::UINT8) {
-        (void)keel::image::edge_2d(
+        (void)stem::image::edge_2d(
             keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(I.uint8Data(), H * W), H, W),
             em, thresh_lo, out_ref, mr);
         return out;
     }
     if (I.type() == ValueType::DOUBLE) {
-        (void)keel::image::edge_2d(
+        (void)stem::image::edge_2d(
             keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), H * W), H, W),
             em, thresh_lo, out_ref, mr);
         return out;
     }
     auto in = extract_double(I, mr);
-    (void)keel::image::edge_2d(
+    (void)stem::image::edge_2d(
         keel::MatRef<keel::f64>(in.as_ref(), H, W), em, thresh_lo, out_ref, mr);
     return out;
 }
@@ -315,9 +315,9 @@ Value cornermetric(const Value &I, keel::StringRef method,
                     0, 0, "cornermetric", "", "numkit:cornermetric:tooSmall");
 
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    const auto cm = (method == "Harris") ? keel::image::CornerMethod::Harris
-                                         : keel::image::CornerMethod::MinimumEigenvalue;
-    (void)keel::image::cornermetric_2d(
+    const auto cm = (method == "Harris") ? stem::image::CornerMethod::Harris
+                                         : stem::image::CornerMethod::MinimumEigenvalue;
+    (void)stem::image::cornermetric_2d(
         keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W),
         cm, sensitivity_factor, fcoef.as_ref(),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W), mr);
@@ -331,12 +331,12 @@ Value corner(const Value &I, keel::StringRef method, keel::i32 maxN,
     internal::requireImageClass(I, "corner", "I", 1, internal::ImgClasses::FloatIntLog);
     Value Cm = cornermetric(I, method, sensitivity, filter_coef, mr);
     const keel::usize M = Cm.dims().rows(), N = Cm.dims().cols();
-    auto peaks_res = keel::image::corner_peaks_2d(
+    auto peaks_res = stem::image::corner_peaks_2d(
         keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Cm.doubleData(), M * N), M, N),
         maxN, quality_level, mr);
-    keel::Array<keel::image::BoundaryPoint> peaks = peaks_res.is_ok()
+    keel::Array<stem::image::BoundaryPoint> peaks = peaks_res.is_ok()
                                                         ? keel::move(*peaks_res)
-                                                        : keel::Array<keel::image::BoundaryPoint>(mr);
+                                                        : keel::Array<stem::image::BoundaryPoint>(mr);
 
     const keel::usize K = peaks.size();
     Value out = Value::matrix(K, 2, ValueType::DOUBLE, mr);
@@ -373,10 +373,10 @@ void hough(const Value &BW, keel::f64 rho_res, const Value &theta_deg,
     }
 
     auto bw = extract_bw(BW, mr);
-    auto hres = keel::image::hough_2d(
+    auto hres = stem::image::hough_2d(
         keel::MatRef<keel::u8>(bw.as_ref(), BW.dims().rows(), BW.dims().cols()),
         rho_res, theta.as_ref(), mr);
-    keel::image::HoughResult hr = hres.is_ok() ? keel::move(*hres) : keel::image::HoughResult(mr);
+    stem::image::HoughResult hr = hres.is_ok() ? keel::move(*hres) : stem::image::HoughResult(mr);
 
     const keel::usize nrho = hr.rho.size(), ntheta = theta.size();
     H_out = Value::matrix(nrho, ntheta, ValueType::DOUBLE, mr);
@@ -405,13 +405,13 @@ Value houghpeaks(const Value &H, keel::usize numpeaks, keel::f64 threshold,
             theta.push_back(theta_deg.elemAsDouble(i));
     }
 
-    auto peaks_res = keel::image::houghpeaks_2d(
+    auto peaks_res = stem::image::houghpeaks_2d(
         keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(H.doubleData(), H.numel()),
                                 H.dims().rows(), H.dims().cols()),
         numpeaks, threshold, nhoodRho, nhoodTheta, theta.as_ref(), mr);
-    keel::Array<keel::image::BoundaryPoint> peaks = peaks_res.is_ok()
+    keel::Array<stem::image::BoundaryPoint> peaks = peaks_res.is_ok()
                                                         ? keel::move(*peaks_res)
-                                                        : keel::Array<keel::image::BoundaryPoint>(mr);
+                                                        : keel::Array<stem::image::BoundaryPoint>(mr);
 
     const keel::usize nP = peaks.size();
     Value P = Value::matrix(nP, 2, ValueType::DOUBLE, mr);
@@ -445,18 +445,18 @@ Value houghlines(const Value &BW, const Value &theta_deg, const Value &rho, cons
     auto th = extract_double(theta_deg, mr);
     auto rh = extract_double(rho, mr);
     const keel::usize nPeaks = peaks.dims().rows();
-    keel::Array<keel::image::BoundaryPoint> p0(nPeaks, mr);
+    keel::Array<stem::image::BoundaryPoint> p0(nPeaks, mr);
     for (keel::usize k = 0; k < nPeaks; ++k) {
         p0[k].row = keel::as<keel::i64>(peaks.elemAsDouble(k)) - 1;
         p0[k].col = keel::as<keel::i64>(peaks.elemAsDouble(nPeaks + k)) - 1;
     }
 
-    auto segs_res = keel::image::houghlines_2d(
+    auto segs_res = stem::image::houghlines_2d(
         keel::MatRef<keel::u8>(bw.as_ref(), BW.dims().rows(), BW.dims().cols()),
         th.as_ref(), rh.as_ref(), p0.as_ref(), fillgap, minlength, mr);
-    keel::Array<keel::image::HoughLine> segs = segs_res.is_ok()
+    keel::Array<stem::image::HoughLine> segs = segs_res.is_ok()
                                                    ? keel::move(*segs_res)
-                                                   : keel::Array<keel::image::HoughLine>(mr);
+                                                   : keel::Array<stem::image::HoughLine>(mr);
 
     const keel::usize nL = segs.size();
     if (nL == 0) return Value::structArray(1, 0, mr);
@@ -489,7 +489,7 @@ imfindcircles(const Value &A, keel::f64 rmin, keel::f64 rmax,
     };
     if (A.numel() == 0) return emptyResult();
 
-    // Match reference grayscale conversion before calling keel::image::imfindcircles_2d.
+    // Match reference grayscale conversion before calling stem::image::imfindcircles_2d.
     Value G;
     if (A.dims().is3D()) {
         G = rgb2gray(A, mr);
@@ -506,18 +506,18 @@ imfindcircles(const Value &A, keel::f64 rmin, keel::f64 rmax,
 
     const bool useSingle = (G.type() == ValueType::SINGLE);
     auto gbuf = extract_double(G, mr);
-    keel::image::FindCirclesOptions opts{};
+    stem::image::FindCirclesOptions opts{};
     opts.polarity = (toLowerAscii(object_polarity) == "bright")
-                        ? keel::image::CirclePolarity::Bright
-                        : keel::image::CirclePolarity::Dark;
+                        ? stem::image::CirclePolarity::Bright
+                        : stem::image::CirclePolarity::Dark;
     opts.method = (toLowerAscii(method) == "phasecode")
-                      ? keel::image::CircleMethod::PhaseCode
-                      : keel::image::CircleMethod::TwoStage;
+                      ? stem::image::CircleMethod::PhaseCode
+                      : stem::image::CircleMethod::TwoStage;
     opts.sensitivity = sensitivity;
     opts.edge_threshold = edge_threshold;
     opts.use_single_grad = useSingle;
 
-    auto circles_res = keel::image::imfindcircles_2d(
+    auto circles_res = stem::image::imfindcircles_2d(
         keel::MatRef<keel::f64>(gbuf.as_ref(), G.dims().rows(), G.dims().cols()),
         rmin, rmax, opts, mr);
     if (!circles_res.is_ok() || circles_res->empty()) return emptyResult();

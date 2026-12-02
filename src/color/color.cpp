@@ -9,7 +9,7 @@
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/math.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/string.h>
 #include <numkit/image/color/color.hpp>
 #include <numkit/image/internal/type_gates.hpp>
@@ -167,7 +167,7 @@ void color_layout_argcheck(const Value &x, const char *fn) {
 Value rgb2hsv(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "rgb2hsv");
     return pixel_transform(x, "rgb2hsv", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = keel::image::rgb_to_hsv(r, g, b);
+        const auto c = stem::image::rgb_to_hsv(r, g, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -175,7 +175,7 @@ Value rgb2hsv(const Value &x, keel::Allocator *mr) {
 Value hsv2rgb(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "hsv2rgb");
     return pixel_transform_raw(x, "hsv2rgb", [](keel::f64 h, keel::f64 s, keel::f64 v) {
-        const auto c = keel::image::hsv_to_rgb(h, s, v);
+        const auto c = stem::image::hsv_to_rgb(h, s, v);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -183,7 +183,7 @@ Value hsv2rgb(const Value &x, keel::Allocator *mr) {
 Value rgb2ntsc(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "rgb2ntsc");
     return pixel_transform(x, "rgb2ntsc", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = keel::image::rgb_to_ntsc(r, g, b);
+        const auto c = stem::image::rgb_to_ntsc(r, g, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -191,7 +191,7 @@ Value rgb2ntsc(const Value &x, keel::Allocator *mr) {
 Value ntsc2rgb(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "ntsc2rgb");
     return pixel_transform_raw(x, "ntsc2rgb", [](keel::f64 y, keel::f64 i, keel::f64 q) {
-        const auto c = keel::image::ntsc_to_rgb(y, i, q);
+        const auto c = stem::image::ntsc_to_rgb(y, i, q);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -199,7 +199,7 @@ Value ntsc2rgb(const Value &x, keel::Allocator *mr) {
 Value rgb2ycbcr(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "rgb2ycbcr");
     Value res = pixel_transform(x, "rgb2ycbcr", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = keel::image::rgb_to_ycbcr(r, g, b);
+        const auto c = stem::image::rgb_to_ycbcr(r, g, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
     return finalize_class(res, x.type(), mr);
@@ -212,7 +212,7 @@ Value ycbcr2rgb(const Value &x, keel::Allocator *mr) {
                         || cls == ValueType::INT16);
     Value src = isInt ? to_unit_double(x, mr) : x;
     Value res = pixel_transform_raw(src, "ycbcr2rgb", [](keel::f64 y, keel::f64 cb, keel::f64 cr) {
-        const auto c = keel::image::ycbcr_to_rgb(y, cb, cr);
+        const auto c = stem::image::ycbcr_to_rgb(y, cb, cr);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
     return finalize_class(res, cls, mr);
@@ -221,7 +221,7 @@ Value ycbcr2rgb(const Value &x, keel::Allocator *mr) {
 Value rgb2xyz(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "rgb2xyz");
     return pixel_transform(x, "rgb2xyz", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = keel::image::rgb_to_xyz(r, g, b);
+        const auto c = stem::image::rgb_to_xyz(r, g, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -229,7 +229,7 @@ Value rgb2xyz(const Value &x, keel::Allocator *mr) {
 Value xyz2rgb(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "xyz2rgb");
     return pixel_transform_raw(x, "xyz2rgb", [](keel::f64 X, keel::f64 Y, keel::f64 Z) {
-        const auto c = keel::image::xyz_to_rgb(X, Y, Z);
+        const auto c = stem::image::xyz_to_rgb(X, Y, Z);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -237,7 +237,7 @@ Value xyz2rgb(const Value &x, keel::Allocator *mr) {
 Value xyz2lab(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "xyz2lab");
     return pixel_transform_raw(x, "xyz2lab", [](keel::f64 X, keel::f64 Y, keel::f64 Z) {
-        const auto c = keel::image::xyz_to_lab(X, Y, Z);
+        const auto c = stem::image::xyz_to_lab(X, Y, Z);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -245,7 +245,7 @@ Value xyz2lab(const Value &x, keel::Allocator *mr) {
 Value lab2xyz(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "lab2xyz");
     return pixel_transform_raw(x, "lab2xyz", [](keel::f64 L, keel::f64 a, keel::f64 b) {
-        const auto c = keel::image::lab_to_xyz(L, a, b);
+        const auto c = stem::image::lab_to_xyz(L, a, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -253,7 +253,7 @@ Value lab2xyz(const Value &x, keel::Allocator *mr) {
 Value rgb2lab(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "rgb2xyz");
     return pixel_transform(x, "rgb2xyz", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = keel::image::rgb_to_lab(r, g, b);
+        const auto c = stem::image::rgb_to_lab(r, g, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }
@@ -261,7 +261,7 @@ Value rgb2lab(const Value &x, keel::Allocator *mr) {
 Value lab2rgb(const Value &x, keel::Allocator *mr) {
     color_layout_argcheck(x, "lab2xyz");
     return pixel_transform_raw(x, "lab2xyz", [](keel::f64 L, keel::f64 a, keel::f64 b) {
-        const auto c = keel::image::lab_to_rgb(L, a, b);
+        const auto c = stem::image::lab_to_rgb(L, a, b);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
     }, mr);
 }

@@ -2,12 +2,12 @@
 //
 // Thin Value/argcheck wrappers delegating dice, jaccard, boundarymask,
 // grayconnected, graydiffweight, gradientweight, regionfill, poly2mask,
-// graydist, bwdistgeodesic, reducepoly, and watershed to keel::image.
+// graydist, bwdistgeodesic, reducepoly, and watershed to stem::image.
 
 #include <keel/core.h>
 #include <keel/algo.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/array.h>
 #include <keel/math.h>
@@ -57,11 +57,11 @@ keel::Array<keel::f64> extract_double(const Value &V, keel::Allocator *mr)
     return out;
 }
 
-keel::image::GeodesicMetric parse_geodesic_metric(keel::StringRef method, const char *fn)
+stem::image::GeodesicMetric parse_geodesic_metric(keel::StringRef method, const char *fn)
 {
-    if (method == "cityblock")       return keel::image::GeodesicMetric::Cityblock;
-    if (method == "chessboard")      return keel::image::GeodesicMetric::Chessboard;
-    if (method == "quasi-euclidean") return keel::image::GeodesicMetric::QuasiEuclidean;
+    if (method == "cityblock")       return stem::image::GeodesicMetric::Cityblock;
+    if (method == "chessboard")      return stem::image::GeodesicMetric::Chessboard;
+    if (method == "quasi-euclidean") return stem::image::GeodesicMetric::QuasiEuclidean;
     throw Error(keel::format("{}: METHOD must be 'cityblock', 'chessboard', or 'quasi-euclidean'",
                              fn),
                 0, 0, fn, "", keel::format("numkit:{}:method", fn));
@@ -90,7 +90,7 @@ Value dice(const Value &A, const Value &B, keel::Allocator *mr)
     requireSameShape(A, B, "dice");
     auto ba = extract_bw(A, mr);
     auto bb = extract_bw(B, mr);
-    const auto res = keel::image::dice_coeff(ba.as_ref(), bb.as_ref());
+    const auto res = stem::image::dice_coeff(ba.as_ref(), bb.as_ref());
     return Value::scalar(res.value_or(keel::kNaN), mr);
 }
 
@@ -99,7 +99,7 @@ Value jaccard(const Value &A, const Value &B, keel::Allocator *mr)
     requireSameShape(A, B, "jaccard");
     auto ba = extract_bw(A, mr);
     auto bb = extract_bw(B, mr);
-    const auto res = keel::image::jaccard_index(ba.as_ref(), bb.as_ref());
+    const auto res = stem::image::jaccard_index(ba.as_ref(), bb.as_ref());
     return Value::scalar(res.value_or(keel::kNaN), mr);
 }
 
@@ -112,7 +112,7 @@ Value boundarymask(const Value &L, keel::i32 conn, keel::Allocator *mr)
     keel::Array<keel::i32> labs(H * W, mr);
     for (keel::usize i = 0; i < H * W; ++i)
         labs[i] = keel::as<keel::i32>(keel::round(L.elemAsDouble(i)));
-    (void)keel::image::boundarymask_2d(
+    (void)stem::image::boundarymask_2d(
         keel::MatRef<keel::i32>(labs.as_ref(), H, W), conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W));
     return out;
@@ -178,7 +178,7 @@ Value grayconnected(const Value &I, keel::i32 row, keel::i32 col, keel::f64 tol,
         }
     }
     auto in = extract_double(I, mr);
-    (void)keel::image::grayconnected_2d(
+    (void)stem::image::grayconnected_2d(
         keel::MatRef<keel::f64>(in.as_ref(), H, W), r0, c0, tol,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
     return out;
@@ -203,7 +203,7 @@ Value graydiffweight(const Value &I, keel::f64 ref_gray_val,
 
     auto in = extract_double(I, mr);
     keel::Array<keel::f64> wbuf(N, 0.0, mr);
-    (void)keel::image::graydiffweight(in.as_ref(), ref_gray_val, rolloff_factor, cutoff,
+    (void)stem::image::graydiffweight(in.as_ref(), ref_gray_val, rolloff_factor, cutoff,
                                       wbuf.as_mut_ref());
     if (outT == ValueType::DOUBLE) {
         keel::copy_n(wbuf.data(), N, W.doubleDataMut());
@@ -239,7 +239,7 @@ Value gradientweight(const Value &I, keel::f64 sigma_x, keel::f64 sigma_y,
 
     auto in = extract_double(I, mr);
     keel::Array<keel::f64> wbuf(N, 0.0, mr);
-    (void)keel::image::gradientweight_2d(
+    (void)stem::image::gradientweight_2d(
         keel::MatRef<keel::f64>(in.as_ref(), H, W_), sigma_x, sigma_y,
         rolloff_factor, weight_cutoff, keel::MutMatRef<keel::f64>(wbuf.as_mut_ref(), H, W_), mr);
     if (outT == ValueType::DOUBLE) {
@@ -281,7 +281,7 @@ Value regionfill(const Value &I, const Value &mask, keel::Allocator *mr)
 
     auto idata = extract_double(I, mr);
     keel::Array<keel::f64> jout(N, 0.0, mr);
-    (void)keel::image::regionfill_2d(
+    (void)stem::image::regionfill_2d(
         keel::MatRef<keel::f64>(idata.as_ref(), H, W),
         keel::MatRef<keel::u8>(M.as_ref(), H, W),
         keel::MutMatRef<keel::f64>(jout.as_mut_ref(), H, W), mr);
@@ -326,7 +326,7 @@ Value poly2mask(const Value &X, const Value &Y, keel::usize M, keel::usize N, ke
         vx[i] -= 1.0;
         vy[i] -= 1.0;
     }
-    (void)keel::image::poly2mask_2d(
+    (void)stem::image::poly2mask_2d(
         vx.as_ref(), vy.as_ref(),
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(BW.logicalDataMut(), M * N), M, N), mr);
     return BW;
@@ -397,7 +397,7 @@ Value graydist(const Value &I, const Value &seeds, keel::StringRef method, keel:
 
     auto idata = extract_double(I, mr);
     keel::Array<keel::f64> dist(N, 0.0, mr);
-    (void)keel::image::graydist_2d(
+    (void)stem::image::graydist_2d(
         keel::MatRef<keel::f64>(idata.as_ref(), H, W), sidx.as_ref(), metric,
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), mr);
     if (outT == ValueType::DOUBLE) {
@@ -438,7 +438,7 @@ Value bwdistgeodesic(const Value &BW, const Value &seeds, keel::StringRef method
 
     auto mask = extract_bw(BW, mr);
     keel::Array<keel::f64> dist(N, 0.0, mr);
-    (void)keel::image::bwdistgeodesic_2d(
+    (void)stem::image::bwdistgeodesic_2d(
         keel::MatRef<keel::u8>(mask.as_ref(), H, W), sidx.as_ref(), metric,
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), mr);
     keel::f32 *dp = D.singleDataMut();
@@ -548,14 +548,14 @@ Value reducepoly(const Value &P, keel::f64 tolerance, keel::Allocator *mr)
             xs[i] = P.elemAsDouble(i);
             ys[i] = P.elemAsDouble(i + n);
         }
-        keep_res = keel::image::reducepoly(xs.as_ref(), ys.as_ref(), tolerance, mr);
+        keep_res = stem::image::reducepoly(xs.as_ref(), ys.as_ref(), tolerance, mr);
     } else {
         keel::Array<keel::f32> xs(n, mr), ys(n, mr);
         for (keel::usize i = 0; i < n; ++i) {
             xs[i] = keel::as<keel::f32>(P.elemAsDouble(i));
             ys[i] = keel::as<keel::f32>(P.elemAsDouble(i + n));
         }
-        keep_res = keel::image::reducepoly(xs.as_ref(), ys.as_ref(), tolerance, mr);
+        keep_res = stem::image::reducepoly(xs.as_ref(), ys.as_ref(), tolerance, mr);
     }
     keel::Array<keel::i32> keep = keep_res.is_ok()
                                       ? keel::move(*keep_res)
@@ -579,7 +579,7 @@ Value watershed(const Value &A, keel::i32 conn, keel::Allocator *mr)
 
     auto aval = extract_double(A, mr);
     keel::Array<keel::i32> L(N, 0, mr);
-    const auto nb_res = keel::image::watershed_2d(
+    const auto nb_res = stem::image::watershed_2d(
         keel::MatRef<keel::f64>(aval.as_ref(), H, W), conn,
         keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
     const keel::u32 numBasins = (nb_res.is_ok() && *nb_res > 0)

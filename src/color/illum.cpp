@@ -1,14 +1,14 @@
 // toolboxes/image/src/color/illum.cpp
 //
 // Illumination estimation (illumwhite / illumgray / illumpca) and perceptual
-// color difference (imcolordiff), delegating numerical kernels to keel::image.
+// color difference (imcolordiff), delegating numerical kernels to stem::image.
 
 #include <keel/arena.h>
 #include <keel/math.h>
 #include <keel/array.h>
 #include <keel/core.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/string.h>
@@ -71,7 +71,7 @@ keel::usize count_selected(keel::usize npix, keel::ArrayRef<keel::u8> mask)
     return cnt;
 }
 
-Value make_row3(keel::image::Color3 c, keel::Allocator *mr)
+Value make_row3(stem::image::Color3 c, keel::Allocator *mr)
 {
     Value out = Value::matrix(1, 3, ValueType::DOUBLE, mr);
     out.doubleDataMut()[0] = c.c0;
@@ -103,9 +103,9 @@ Value illumwhite(const Value &A, keel::f64 P, const Value &mask,
 
     keel::Array<keel::f64> r(scratch.allocator()), g(scratch.allocator()), b(scratch.allocator());
     unpack_rgb_planes(A, npix, r, g, b);
-    const auto res = keel::image::illumwhite_planar(r.as_ref(), g.as_ref(), b.as_ref(),
+    const auto res = stem::image::illumwhite_planar(r.as_ref(), g.as_ref(), b.as_ref(),
                                                     maskFlat.as_ref(), P, scratch.allocator());
-    return make_row3(res.value_or(keel::image::Color3{}), mr);
+    return make_row3(res.value_or(stem::image::Color3{}), mr);
 }
 
 Value illumgray_impl(const Value &A, keel::ArrayRef<keel::f64> P,
@@ -150,10 +150,10 @@ Value illumgray_impl(const Value &A, keel::ArrayRef<keel::f64> P,
 
     keel::Array<keel::f64> r(scratch.allocator()), g(scratch.allocator()), b(scratch.allocator());
     unpack_rgb_planes(A, npix, r, g, b);
-    const auto res = keel::image::illumgray_planar(r.as_ref(), g.as_ref(), b.as_ref(),
+    const auto res = stem::image::illumgray_planar(r.as_ref(), g.as_ref(), b.as_ref(),
                                                    maskFlat.as_ref(), p_lo, p_hi, norm_exp,
                                                    scratch.allocator());
-    return make_row3(res.value_or(keel::image::Color3{}), mr);
+    return make_row3(res.value_or(stem::image::Color3{}), mr);
 }
 
 Value illumgray(const Value &A, keel::ArrayRef<keel::f64> P,
@@ -183,7 +183,7 @@ Value illumpca(const Value &A, keel::f64 P, const Value &mask,
 
     keel::Array<keel::f64> r(scratch.allocator()), g(scratch.allocator()), b(scratch.allocator());
     unpack_rgb_planes(A, npix, r, g, b);
-    const auto res = keel::image::illumpca_planar(r.as_ref(), g.as_ref(), b.as_ref(),
+    const auto res = stem::image::illumpca_planar(r.as_ref(), g.as_ref(), b.as_ref(),
                                                   maskFlat.as_ref(), P, scratch.allocator());
     if (!res.is_ok())
         throw Error("illumpca: image contains Inf or NaN",
@@ -244,9 +244,9 @@ Value imcolordiff(const Value &I1, const Value &I2,
     unpack_rgb_planes(B, N, l2, a2, b2);
 
     keel::Array<keel::f64> diff(N, 0.0, scratch.allocator());
-    const auto std_enum = is_2000 ? keel::image::ColorDiffStandard::Ciede2000
-                                  : keel::image::ColorDiffStandard::Cie94;
-    (void)keel::image::colordiff_lab_planar(l1.as_ref(), a1.as_ref(), b1.as_ref(),
+    const auto std_enum = is_2000 ? stem::image::ColorDiffStandard::Ciede2000
+                                  : stem::image::ColorDiffStandard::Cie94;
+    (void)stem::image::colordiff_lab_planar(l1.as_ref(), a1.as_ref(), b1.as_ref(),
                                             l2.as_ref(), a2.as_ref(), b2.as_ref(),
                                             std_enum, kL, kC, kH, K1, K2, diff.as_mut_ref());
 

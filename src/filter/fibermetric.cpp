@@ -1,12 +1,12 @@
 // toolboxes/image/src/filter/fibermetric.cpp
 //
 // Multiscale Hessian-based vesselness filter (Frangi 1998),
-// delegating 2D/3D Gaussian + Hessian eigenanalysis to keel::image.
+// delegating 2D/3D Gaussian + Hessian eigenanalysis to stem::image.
 
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
@@ -78,11 +78,11 @@ Value fibermetric(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
                          : Value::matrix(H, W, ValueType::DOUBLE, mr);
         keel::MutArrayRef<keel::f64> od(out.doubleDataMut(), N);
         if (is3d) {
-            (void)keel::image::fibermetric_3d(
+            (void)stem::image::fibermetric_3d(
                 keel::VolRef<keel::f64>(in_buf.as_ref(), H, W, D), thickness, c,
                 bright_polarity, keel::MutVolRef<keel::f64>(od, H, W, D), scratch.allocator());
         } else {
-            (void)keel::image::fibermetric_2d(
+            (void)stem::image::fibermetric_2d(
                 keel::MatRef<keel::f64>(in_buf.as_ref(), H, W), thickness, c,
                 bright_polarity, keel::MutMatRef<keel::f64>(od, H, W), scratch.allocator());
         }
@@ -91,12 +91,12 @@ Value fibermetric(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
 
     keel::Array<keel::f64> out_buf(N, 0.0, scratch.allocator());
     if (is3d) {
-        (void)keel::image::fibermetric_3d(
+        (void)stem::image::fibermetric_3d(
             keel::VolRef<keel::f64>(in_buf.as_ref(), H, W, D), thickness, c,
             bright_polarity, keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), H, W, D),
             scratch.allocator());
     } else {
-        (void)keel::image::fibermetric_2d(
+        (void)stem::image::fibermetric_2d(
             keel::MatRef<keel::f64>(in_buf.as_ref(), H, W), thickness, c,
             bright_polarity, keel::MutMatRef<keel::f64>(out_buf.as_mut_ref(), H, W),
             scratch.allocator());

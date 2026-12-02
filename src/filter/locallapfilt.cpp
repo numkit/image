@@ -1,13 +1,13 @@
 // toolboxes/image/src/filter/locallapfilt.cpp
 //
 // Fast Local Laplacian Filtering delegating the pyramid & remapping
-// numerical kernel to keel::image.
+// numerical kernel to stem::image.
 
 #include <keel/arena.h>
 #include <keel/algo.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <numkit/image/filter/filter.hpp>
@@ -147,7 +147,7 @@ Value locallapfilt(const Value &I, keel::f64 sigma, keel::f64 alpha, keel::f64 b
     if (isGray) {
         const auto in_p = readSinglePlane(I, 0, scratch.allocator());
         keel::Array<keel::f32> out_p(N, 0.0f, scratch.allocator());
-        (void)keel::image::local_laplacian_gray(
+        (void)stem::image::local_laplacian_gray(
             keel::MatRef<keel::f32>(in_p.as_ref(), H, W), fsigma, falpha, fbeta,
             num_intensity_levels, keel::MutMatRef<keel::f32>(out_p.as_mut_ref(), H, W),
             scratch.allocator());
@@ -162,7 +162,7 @@ Value locallapfilt(const Value &I, keel::f64 sigma, keel::f64 alpha, keel::f64 b
     keel::Array<keel::f32> out_r(N, 0.0f, scratch.allocator());
     keel::Array<keel::f32> out_g(N, 0.0f, scratch.allocator());
     keel::Array<keel::f32> out_b(N, 0.0f, scratch.allocator());
-    (void)keel::image::local_laplacian_rgb(
+    (void)stem::image::local_laplacian_rgb(
         keel::MatRef<keel::f32>(in_r.as_ref(), H, W),
         keel::MatRef<keel::f32>(in_g.as_ref(), H, W),
         keel::MatRef<keel::f32>(in_b.as_ref(), H, W),

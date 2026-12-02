@@ -7,7 +7,7 @@
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <numkit/image/quality/quality.hpp>
 #include <numkit/image/internal/type_gates.hpp>
 
@@ -137,7 +137,7 @@ Value ssim(const Value &A, const Value &B, keel::Allocator *mr) {
         return out;
     };
     auto Au = unit(A), Bu = unit(B);
-    const auto res = keel::image::ssim(
+    const auto res = stem::image::ssim(
         keel::MatRef<keel::f64>(Au.as_ref(), H, W),
         keel::MatRef<keel::f64>(Bu.as_ref(), H, W),
         1.0, mr);

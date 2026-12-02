@@ -1,13 +1,13 @@
 // toolboxes/image/src/region/bwpropfilt.cpp
 //
 // Thin Value/argcheck wrapper delegating all 17 bwpropfilt component
-// attributes to keel::image::region_component_attrs.
+// attributes to stem::image::region_component_attrs.
 
 #include <keel/core.h>
 #include <keel/algo.h>
 #include <keel/array.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
@@ -86,9 +86,9 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
     return info;
 }
 
-keel::image::RegionAttr parse_region_attr(keel::StringRef attrib_lower, const Value &marker)
+stem::image::RegionAttr parse_region_attr(keel::StringRef attrib_lower, const Value &marker)
 {
-    using A = keel::image::RegionAttr;
+    using A = stem::image::RegionAttr;
     if (attrib_lower == "area")            return A::Area;
     if (attrib_lower == "equivdiameter")   return A::EquivDiameter;
     if (attrib_lower == "extent")          return A::Extent;
@@ -170,7 +170,7 @@ Value bwpropfilt(const Value &BW, const Value &CC, const Value &marker,
                              keel::as<keel::usize>(info.W), ValueType::LOGICAL, mr);
     }
 
-    const keel::image::RegionAttr attr = parse_region_attr(attrib_lo, marker);
+    const stem::image::RegionAttr attr = parse_region_attr(attrib_lo, marker);
     keel::Array<keel::f64> marker_buf(mr);
     if (!marker.isEmpty()) {
         marker_buf.resize(marker.numel());
@@ -183,7 +183,7 @@ Value bwpropfilt(const Value &BW, const Value &CC, const Value &marker,
                                                    ? keel::MatRef<keel::f64>{}
                                                    : keel::MatRef<keel::f64>(marker_buf.as_ref(), hu, wu);
     keel::Array<keel::f64> vals(K, 0.0, mr);
-    (void)keel::image::region_component_attrs(
+    (void)stem::image::region_component_attrs(
         info.pixel_rows.as_ref(), info.pixel_cols.as_ref(), info.comp_offsets.as_ref(),
         hu, wu, info.conn, attr, marker_ref, vals.as_mut_ref(), mr);
 

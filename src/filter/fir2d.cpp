@@ -1,14 +1,14 @@
 // toolboxes/image/src/filter/fir2d.cpp
 //
 // 2-D FIR filter design family (fsamp2 / ftrans2 / fwind1 / fwind2),
-// delegating numerical kernels to keel::image.
+// delegating numerical kernels to stem::image.
 
 #include <keel/arena.h>
 #include <keel/algo.h>
 #include <keel/array.h>
 #include <keel/complex.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
@@ -119,7 +119,7 @@ Value fsamp2(const Value &HdIn, const Value &f1, const Value &f2,
         keel::Array<keel::c64> hd(scratch.allocator());
         copyToC64(Hd0, hd);
         Value out = Value::matrix(H, W, ValueType::COMPLEX, mr);
-        (void)keel::image::fsamp2(
+        (void)stem::image::fsamp2(
             keel::MatRef<keel::c64>(hd.as_ref(), H, W),
             keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), H * W), H, W),
             scratch.allocator());
@@ -129,7 +129,7 @@ Value fsamp2(const Value &HdIn, const Value &f1, const Value &f2,
     keel::Array<keel::f64> hd(scratch.allocator());
     copyToF64(Hd0, hd);
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    (void)keel::image::fsamp2(
+    (void)stem::image::fsamp2(
         keel::MatRef<keel::f64>(hd.as_ref(), H, W),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
         scratch.allocator());
@@ -178,7 +178,7 @@ Value ftrans2(const Value &b_in, const Value &t_in, keel::Allocator *mr)
     const keel::MatRef<keel::f64> t_ref = t.empty()
                                               ? keel::MatRef<keel::f64>{}
                                               : keel::MatRef<keel::f64>(t.as_ref(), mt, nt);
-    const auto k2_res = keel::image::ftrans2(b.as_ref(), t_ref, scratch.allocator());
+    const auto k2_res = stem::image::ftrans2(b.as_ref(), t_ref, scratch.allocator());
     if (!k2_res.is_ok()) {
         return Value::matrix(0, 0, ValueType::DOUBLE, mr);
     }
@@ -207,7 +207,7 @@ Value fwind1(const Value &Hd, const Value &win1, const Value &win2,
         copyToC64(win1, w1);
         if (!win2.isEmpty()) copyToC64(win2, w2);
         Value out = Value::matrix(m_out, n_out, ValueType::COMPLEX, mr);
-        const auto st = keel::image::fwind1(
+        const auto st = stem::image::fwind1(
             keel::MatRef<keel::c64>(hd.as_ref(), hh, wh), w1.as_ref(), w2.as_ref(),
             keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), m_out * n_out), m_out, n_out),
             scratch.allocator());
@@ -222,7 +222,7 @@ Value fwind1(const Value &Hd, const Value &win1, const Value &win2,
     copyToF64(win1, w1);
     if (!win2.isEmpty()) copyToF64(win2, w2);
     Value out = Value::matrix(m_out, n_out, ValueType::DOUBLE, mr);
-    const auto st = keel::image::fwind1(
+    const auto st = stem::image::fwind1(
         keel::MatRef<keel::f64>(hd.as_ref(), hh, wh), w1.as_ref(), w2.as_ref(),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), m_out * n_out), m_out, n_out),
         scratch.allocator());
@@ -251,7 +251,7 @@ Value fwind2(const Value &Hd, const Value &W, keel::Allocator *mr)
         copyToC64(Hd, hd);
         copyToC64(W, w);
         Value out = Value::matrix(mw, nw, ValueType::COMPLEX, mr);
-        (void)keel::image::fwind2(
+        (void)stem::image::fwind2(
             keel::MatRef<keel::c64>(hd.as_ref(), hh, wh),
             keel::MatRef<keel::c64>(w.as_ref(), hw, ww),
             keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), mw * nw), mw, nw),
@@ -263,7 +263,7 @@ Value fwind2(const Value &Hd, const Value &W, keel::Allocator *mr)
     copyToF64(Hd, hd);
     copyToF64(W, w);
     Value out = Value::matrix(mw, nw, ValueType::DOUBLE, mr);
-    (void)keel::image::fwind2(
+    (void)stem::image::fwind2(
         keel::MatRef<keel::f64>(hd.as_ref(), hh, wh),
         keel::MatRef<keel::f64>(w.as_ref(), hw, ww),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), mw * nw), mw, nw),

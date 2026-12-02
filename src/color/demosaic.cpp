@@ -1,12 +1,12 @@
 // toolboxes/image/src/color/demosaic.cpp
 //
 // Bayer mosaic -> RGB via Malvar-He-Cutler 5x5 linear interpolation,
-// delegating the pure numerical kernel to keel::image.
+// delegating the pure numerical kernel to stem::image.
 
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <numkit/image/color/color.hpp>
@@ -39,12 +39,12 @@ inline void writeNativeInt(Value &out, keel::usize idx, keel::f64 v, ValueType T
     }
 }
 
-keel::image::BayerPattern parseAlignment(keel::StringRef s)
+stem::image::BayerPattern parseAlignment(keel::StringRef s)
 {
-    if (s == "rggb") return keel::image::BayerPattern::Rggb;
-    if (s == "bggr") return keel::image::BayerPattern::Bggr;
-    if (s == "grbg") return keel::image::BayerPattern::Grbg;
-    if (s == "gbrg") return keel::image::BayerPattern::Gbrg;
+    if (s == "rggb") return stem::image::BayerPattern::Rggb;
+    if (s == "bggr") return stem::image::BayerPattern::Bggr;
+    if (s == "grbg") return stem::image::BayerPattern::Grbg;
+    if (s == "gbrg") return stem::image::BayerPattern::Gbrg;
     throw Error("demosaic: sensorAlignment must be 'rggb', 'bggr', 'grbg', or 'gbrg'",
                 0, 0, "demosaic", "", "numkit:demosaic:alignment");
 }
@@ -73,7 +73,7 @@ Value demosaic(const Value &I, keel::StringRef sensorAlignment,
         throw Error("demosaic: image must be uint8, uint16, or uint32",
                     0, 0, "demosaic", "", "numkit:demosaic:type");
 
-    const keel::image::BayerPattern pat = parseAlignment(sensorAlignment);
+    const stem::image::BayerPattern pat = parseAlignment(sensorAlignment);
     const keel::f64 maxVal = (T == ValueType::UINT8)  ? 255.0
                            : (T == ValueType::UINT16) ? 65535.0
                                                       : 4294967295.0;
@@ -86,7 +86,7 @@ Value demosaic(const Value &I, keel::StringRef sensorAlignment,
     keel::Array<keel::f64> r_ch(npix, 0.0, scratch.allocator());
     keel::Array<keel::f64> g_ch(npix, 0.0, scratch.allocator());
     keel::Array<keel::f64> b_ch(npix, 0.0, scratch.allocator());
-    (void)keel::image::demosaic_mhc(
+    (void)stem::image::demosaic_mhc(
         keel::MatRef<keel::f64>(mosaic.as_ref(), M, N), pat, maxVal,
         keel::MutMatRef<keel::f64>(r_ch.as_mut_ref(), M, N),
         keel::MutMatRef<keel::f64>(g_ch.as_mut_ref(), M, N),

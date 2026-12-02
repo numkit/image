@@ -23,7 +23,7 @@
 #include <keel/algo.h>
 #include <keel/math.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/arena.h>
 #include <keel/array.h>
@@ -210,7 +210,7 @@ rgb2ind_inmap(const Value &RGB, const Value &cmap, keel::Allocator *mr)
             cm[c * K + k] = cmap.elemAsDouble(k + c * K);
 
     keel::Array<keel::u32> out_idx(HW, scratch.allocator());
-    (void)keel::image::rgb_to_ind_nearest_planar(
+    (void)stem::image::rgb_to_ind_nearest_planar(
         keel::ArrayRef<keel::f64>(pix.data(), HW),
         keel::ArrayRef<keel::f64>(pix.data() + HW, HW),
         keel::ArrayRef<keel::f64>(pix.data() + 2 * HW, HW),
@@ -241,7 +241,7 @@ Value rgbwide2ycbcr(const Value &RGB, keel::i32 bits_per_sample, keel::Allocator
     const keel::u16 *src = RGB.uint16Data();
     keel::u16 *dst = out.uint16DataMut();
     const keel::usize n = is_image ? N : H;
-    (void)keel::image::rgbwide_to_ycbcr_planar(
+    (void)stem::image::rgbwide_to_ycbcr_planar(
         keel::ArrayRef<keel::u16>(src, n),
         keel::ArrayRef<keel::u16>(src + n, n),
         keel::ArrayRef<keel::u16>(src + 2 * n, n),
@@ -308,15 +308,15 @@ cmunique_core(keel::Array<keel::f64> &c, keel::usize H, keel::usize W,
     const keel::usize N = c.size();
     keel::Array<keel::usize> idx_in(N, mr), idx_out(N, mr);
     for (keel::usize i = 0; i < N; ++i) idx_in[i] = keel::as<keel::usize>(c[i]) - 1;
-    auto cmap_res = keel::image::colormap_unique(
+    auto cmap_res = stem::image::colormap_unique(
         idx_in.as_ref(),
         keel::ArrayRef<keel::f64>(map_in.data(), M),
         keel::ArrayRef<keel::f64>(map_in.data() + M, M),
         keel::ArrayRef<keel::f64>(map_in.data() + 2 * M, M),
         idx_out.as_mut_ref(), mr);
-    keel::image::PlanarColormap cmap_u = cmap_res.is_ok()
+    stem::image::PlanarColormap cmap_u = cmap_res.is_ok()
                                              ? keel::move(*cmap_res)
-                                             : keel::image::PlanarColormap(mr);
+                                             : stem::image::PlanarColormap(mr);
 
     const keel::usize nmap2 = cmap_u.r.size();
     keel::usize max_c = 0;
@@ -461,7 +461,7 @@ Value ycbcr2rgbwide(const Value &YCBCR, keel::i32 bits_per_sample, keel::Allocat
                          : Value::matrix(H, 3, ValueType::UINT16, mr);
     const keel::u16 *src = YCBCR.uint16Data();
     keel::u16 *dst = out.uint16DataMut();
-    (void)keel::image::ycbcr_to_rgbwide_planar(
+    (void)stem::image::ycbcr_to_rgbwide_planar(
         keel::ArrayRef<keel::u16>(src, n),
         keel::ArrayRef<keel::u16>(src + n, n),
         keel::ArrayRef<keel::u16>(src + 2 * n, n),
@@ -474,7 +474,7 @@ Value ycbcr2rgbwide(const Value &YCBCR, keel::i32 bits_per_sample, keel::Allocat
 
 namespace {
 
-keel::image::WideColorSpace parse_wide_cs(keel::i32 bits_per_sample, keel::StringRef color_space,
+stem::image::WideColorSpace parse_wide_cs(keel::i32 bits_per_sample, keel::StringRef color_space,
                                           keel::StringRef linearization, const char *fn)
 {
     const bool is_bt2020 = (color_space.equals_ignore_ascii_case("bt.2020")
@@ -487,10 +487,10 @@ keel::image::WideColorSpace parse_wide_cs(keel::i32 bits_per_sample, keel::Strin
     if (bits_per_sample != 10 && bits_per_sample != 12)
         throw Error(keel::format("{}: bits_per_sample must be 10 or 12", fn),
                     0, 0, fn, "", "numkit:rgbwide2xyz:bps");
-    if (is_bt2020) return keel::image::WideColorSpace::Bt2020;
+    if (is_bt2020) return stem::image::WideColorSpace::Bt2020;
     return linearization.equals_ignore_ascii_case("hlg")
-               ? keel::image::WideColorSpace::Bt2100Hlg
-               : keel::image::WideColorSpace::Bt2100Pq;
+               ? stem::image::WideColorSpace::Bt2100Hlg
+               : stem::image::WideColorSpace::Bt2100Pq;
 }
 
 } // namespace
@@ -514,7 +514,7 @@ Value rgbwide2xyz(const Value &RGB, keel::i32 bits_per_sample,
     Value out = is_image ? Value::matrix3d(H, W, 3, ValueType::DOUBLE, mr)
                          : Value::matrix(H, 3, ValueType::DOUBLE, mr);
     keel::f64 *od = out.doubleDataMut();
-    (void)keel::image::rgbwide_to_xyz_planar(
+    (void)stem::image::rgbwide_to_xyz_planar(
         keel::ArrayRef<keel::f64>(in.data(), Np),
         keel::ArrayRef<keel::f64>(in.data() + Np, Np),
         keel::ArrayRef<keel::f64>(in.data() + 2 * Np, Np),
@@ -544,7 +544,7 @@ Value xyz2rgbwide(const Value &XYZ, keel::i32 bits_per_sample,
     Value out = is_image ? Value::matrix3d(H, W, 3, ValueType::UINT16, mr)
                          : Value::matrix(H, 3, ValueType::UINT16, mr);
     keel::u16 *od = out.uint16DataMut();
-    (void)keel::image::xyz_to_rgbwide_planar(
+    (void)stem::image::xyz_to_rgbwide_planar(
         keel::ArrayRef<keel::f64>(in.data(), Np),
         keel::ArrayRef<keel::f64>(in.data() + Np, Np),
         keel::ArrayRef<keel::f64>(in.data() + 2 * Np, Np),
@@ -1426,7 +1426,7 @@ Value greedy_graph_coloring(const Value &L_in, const Value &cmap, keel::Allocato
     for (keel::usize i = 0; i < H * W; ++i)
         labs[i] = keel::as<keel::i32>(L_in.elemAsDouble(i));
     const keel::f64 *cd = cmap.doubleData();
-    auto res = keel::image::greedy_graph_coloring_2d(
+    auto res = stem::image::greedy_graph_coloring_2d(
         keel::MatRef<keel::i32>(labs.as_ref(), H, W),
         keel::ArrayRef<keel::f64>(cd, N),
         keel::ArrayRef<keel::f64>(cd + N, N),

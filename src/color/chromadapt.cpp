@@ -1,13 +1,13 @@
 // toolboxes/image/src/color/chromadapt.cpp
 //
 // Chromatic adaptation transform for white-balance correction,
-// delegating per-pixel Bradford / Von Kries / Simple math to keel::image.
+// delegating per-pixel Bradford / Von Kries / Simple math to stem::image.
 
 #include <keel/arena.h>
 #include <keel/algo.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/string.h>
@@ -21,21 +21,21 @@ namespace numkit::image {
 
 namespace {
 
-keel::image::RgbColorSpace parseColorSpace(keel::StringRef s)
+stem::image::RgbColorSpace parseColorSpace(keel::StringRef s)
 {
-    if (s.equals_ignore_ascii_case("srgb"))           return keel::image::RgbColorSpace::Srgb;
-    if (s.equals_ignore_ascii_case("adobe-rgb-1998")) return keel::image::RgbColorSpace::AdobeRgb1998;
-    if (s.equals_ignore_ascii_case("prophoto-rgb"))   return keel::image::RgbColorSpace::ProPhotoRgb;
-    if (s.equals_ignore_ascii_case("linear-rgb"))     return keel::image::RgbColorSpace::LinearRgb;
+    if (s.equals_ignore_ascii_case("srgb"))           return stem::image::RgbColorSpace::Srgb;
+    if (s.equals_ignore_ascii_case("adobe-rgb-1998")) return stem::image::RgbColorSpace::AdobeRgb1998;
+    if (s.equals_ignore_ascii_case("prophoto-rgb"))   return stem::image::RgbColorSpace::ProPhotoRgb;
+    if (s.equals_ignore_ascii_case("linear-rgb"))     return stem::image::RgbColorSpace::LinearRgb;
     throw Error("chromadapt: ColorSpace must be 'srgb', 'adobe-rgb-1998', 'prophoto-rgb', or 'linear-rgb'",
                 0, 0, "chromadapt", "", "numkit:chromadapt:colorSpace");
 }
 
-keel::image::ChromAdaptMethod parseMethod(keel::StringRef s)
+stem::image::ChromAdaptMethod parseMethod(keel::StringRef s)
 {
-    if (s.equals_ignore_ascii_case("bradford")) return keel::image::ChromAdaptMethod::Bradford;
-    if (s.equals_ignore_ascii_case("vonkries")) return keel::image::ChromAdaptMethod::VonKries;
-    if (s.equals_ignore_ascii_case("simple"))   return keel::image::ChromAdaptMethod::Simple;
+    if (s.equals_ignore_ascii_case("bradford")) return stem::image::ChromAdaptMethod::Bradford;
+    if (s.equals_ignore_ascii_case("vonkries")) return stem::image::ChromAdaptMethod::VonKries;
+    if (s.equals_ignore_ascii_case("simple"))   return stem::image::ChromAdaptMethod::Simple;
     throw Error("chromadapt: Method must be 'bradford', 'vonkries', or 'simple'",
                 0, 0, "chromadapt", "", "numkit:chromadapt:method");
 }
@@ -140,7 +140,7 @@ Value chromadapt(const Value &A, const Value &illuminant_in,
     keel::Array<keel::f64> out_r(npix, 0.0, scratch.allocator());
     keel::Array<keel::f64> out_g(npix, 0.0, scratch.allocator());
     keel::Array<keel::f64> out_b(npix, 0.0, scratch.allocator());
-    (void)keel::image::chromadapt_planar(in_r.as_ref(), in_g.as_ref(), in_b.as_ref(),
+    (void)stem::image::chromadapt_planar(in_r.as_ref(), in_g.as_ref(), in_b.as_ref(),
                                          {ill[0], ill[1], ill[2]}, meth, cs,
                                          out_r.as_mut_ref(), out_g.as_mut_ref(), out_b.as_mut_ref());
     return packRgbValue(out_r.as_ref(), out_g.as_ref(), out_b.as_ref(), H, W, origClass, mr);

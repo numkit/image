@@ -3,7 +3,7 @@
 #include <keel/core.h>
 #include <keel/math.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/array.h>
 #include <keel/string.h>
@@ -308,7 +308,7 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
 
     if (x.type() == ValueType::UINT8) {
         const keel::u8 *R = x.uint8Data();
-        (void)keel::image::rgb_to_gray_planar(
+        (void)stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::u8>(R, plane),
             keel::ArrayRef<keel::u8>(R + plane, plane),
             keel::ArrayRef<keel::u8>(R + 2 * plane, plane),
@@ -317,7 +317,7 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
     }
     if (x.type() == ValueType::DOUBLE) {
         const keel::f64 *R = x.doubleData();
-        (void)keel::image::rgb_to_gray_planar(
+        (void)stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::f64>(R, plane),
             keel::ArrayRef<keel::f64>(R + plane, plane),
             keel::ArrayRef<keel::f64>(R + 2 * plane, plane),
@@ -326,7 +326,7 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
     }
     if (x.type() == ValueType::SINGLE) {
         const keel::f32 *R = x.singleData();
-        (void)keel::image::rgb_to_gray_planar(
+        (void)stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::f32>(R, plane),
             keel::ArrayRef<keel::f32>(R + plane, plane),
             keel::ArrayRef<keel::f32>(R + 2 * plane, plane),
@@ -335,7 +335,7 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
     }
     if (x.type() == ValueType::UINT16) {
         const keel::u16 *R = x.uint16Data();
-        (void)keel::image::rgb_to_gray_planar(
+        (void)stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::u16>(R, plane),
             keel::ArrayRef<keel::u16>(R + plane, plane),
             keel::ArrayRef<keel::u16>(R + 2 * plane, plane),
@@ -344,7 +344,7 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
     }
     if (x.type() == ValueType::INT16) {
         const keel::i16 *R = x.int16Data();
-        (void)keel::image::rgb_to_gray_planar(
+        (void)stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::i16>(R, plane),
             keel::ArrayRef<keel::i16>(R + plane, plane),
             keel::ArrayRef<keel::i16>(R + 2 * plane, plane),

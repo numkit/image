@@ -2,13 +2,13 @@
 //
 // Contrast enhancement, adaptive thresholding, multi-level Otsu, histogram
 // matching, flat-field correction, and quantization — delegating numerical
-// kernels to keel::image.
+// kernels to stem::image.
 
 #include <keel/arena.h>
 #include <keel/algo.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
@@ -220,7 +220,7 @@ Value stretchlim(const Value &I, keel::f64 low_tol, keel::f64 high_tol, keel::Al
     for (keel::usize i = 0; i < plane * channels; ++i) unit[i] = element_to_unit(I, i);
 
     Value out = Value::matrix(2, channels, ValueType::DOUBLE, mr);
-    (void)keel::image::stretchlim_unit(
+    (void)stem::image::stretchlim_unit(
         keel::VolRef<keel::f64>(unit.as_ref(), plane, 1u, channels), nbins, low_tol, high_tol,
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 2 * channels),
         scratch.allocator());
@@ -246,7 +246,7 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
     keel::Array<keel::f64> in_u(scratch.allocator());
     unpackUnit(I, in_u);
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    (void)keel::image::imadjust_unit(in_u.as_ref(), low_in, high_in, low_out, high_out, gamma,
+    (void)stem::image::imadjust_unit(in_u.as_ref(), low_in, high_in, low_out, high_out, gamma,
                                      out_u.as_mut_ref());
     for (keel::usize i = 0; i < N; ++i) store_classed(out, i, out_u[i], I.type());
     return out;
@@ -262,7 +262,7 @@ Value histeq(const Value &I, keel::i32 n, keel::Allocator *mr)
     keel::Array<keel::f64> in_u(scratch.allocator());
     unpackUnit(I, in_u);
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    (void)keel::image::histeq_unit(in_u.as_ref(), n, out_u.as_mut_ref(), scratch.allocator());
+    (void)stem::image::histeq_unit(in_u.as_ref(), n, out_u.as_mut_ref(), scratch.allocator());
 
     Value out = allocSameShape(I, I.type(), mr);
     for (keel::usize i = 0; i < N; ++i) store_classed(out, i, out_u[i], I.type());
@@ -277,9 +277,9 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
     const keel::usize W = d.cols();
     const ValueType outType = I.type();
 
-    const auto dist = (opts.distribution == "rayleigh")    ? keel::image::ClaheDistribution::Rayleigh
-                    : (opts.distribution == "exponential") ? keel::image::ClaheDistribution::Exponential
-                                                           : keel::image::ClaheDistribution::Uniform;
+    const auto dist = (opts.distribution == "rayleigh")    ? stem::image::ClaheDistribution::Rayleigh
+                    : (opts.distribution == "exponential") ? stem::image::ClaheDistribution::Exponential
+                                                           : stem::image::ClaheDistribution::Uniform;
     const bool rangeOriginal = (opts.range == "original");
 
     keel::f64 classLo = 0.0, classHi = 1.0;
@@ -290,7 +290,7 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
     for (keel::usize i = 0; i < H * W; ++i) src[i] = I.elemAsDouble(i);
     keel::Array<keel::f64> outImg(H * W, 0.0, arena.allocator());
 
-    keel::image::ClaheOptions claheOpts{};
+    stem::image::ClaheOptions claheOpts{};
     claheOpts.num_tiles_r = opts.numTilesR;
     claheOpts.num_tiles_c = opts.numTilesC;
     claheOpts.clip_limit = opts.clipLimit;
@@ -301,7 +301,7 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
     claheOpts.class_hi = classHi;
     claheOpts.range_original = rangeOriginal;
 
-    (void)keel::image::clahe_2d(
+    (void)stem::image::clahe_2d(
         keel::MatRef<keel::f64>(src.as_ref(), H, W), claheOpts,
         keel::MutMatRef<keel::f64>(outImg.as_mut_ref(), H, W),
         arena.allocator());
@@ -328,8 +328,8 @@ otsuthresh(const Value &counts_v, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> c(L, 0.0, scratch.allocator());
     for (keel::usize i = 0; i < L; ++i) c[i] = counts_v.elemAsDouble(i);
-    const auto r = keel::image::otsu_threshold(c.as_ref(), scratch.allocator());
-    const auto otsu = r.value_or(keel::image::OtsuResult{});
+    const auto r = stem::image::otsu_threshold(c.as_ref(), scratch.allocator());
+    const auto otsu = r.value_or(stem::image::OtsuResult{});
     const keel::f64 thresh = (L > 1) ? (otsu.bin_level / keel::as<keel::f64>(L - 1)) : 0.0;
     return keel::make_tuple(Value::scalar(thresh, mr), Value::scalar(otsu.effectiveness, mr));
 }
@@ -361,7 +361,7 @@ multithresh(const Value &I, keel::i32 N, keel::Allocator *mr)
     for (keel::usize i = 0; i < M; ++i) raw[i] = I.elemAsDouble(i);
 
     Value t_out = Value::matrix(1, keel::as<keel::usize>(N), ValueType::DOUBLE, mr);
-    const auto em_res = keel::image::multithresh_otsu(
+    const auto em_res = stem::image::multithresh_otsu(
         raw.as_ref(), N, isInt,
         keel::MutArrayRef<keel::f64>(t_out.doubleDataMut(), keel::as<keel::usize>(N)),
         scratch.allocator());
@@ -455,7 +455,7 @@ Value imhistmatch(const Value &I, const Value &ref, keel::i32 nbins,
         hg_ref = keel::MutArrayRef<keel::f64>(hg.doubleDataMut(), keel::as<keel::usize>(nbins));
     }
 
-    (void)keel::image::imhistmatch_unit(in_u.as_ref(), ref_u.as_ref(), npts, nbins,
+    (void)stem::image::imhistmatch_unit(in_u.as_ref(), ref_u.as_ref(), npts, nbins,
                                         out_u.as_mut_ref(), hg_ref, scratch.allocator());
 
     const auto &d = I.dims();
@@ -490,7 +490,7 @@ Value adaptthresh(const Value &I, keel::f64 sensitivity, keel::i32 neighborhood,
 
     Value T = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0) return T;
-    (void)keel::image::adaptthresh_2d(
+    (void)stem::image::adaptthresh_2d(
         keel::MatRef<keel::f64>(in_u.as_ref(), H, W), sensitivity, neighborhood, is_gauss,
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(T.doubleDataMut(), H * W), H, W),
         scratch.allocator());
@@ -530,7 +530,7 @@ Value imflatfield(const Value &I, keel::f64 sigma, const Value &mask, keel::Allo
                                                 : keel::MatRef<keel::u8>(mask_u8.as_ref(), H, W);
 
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    (void)keel::image::flatfield_2d(
+    (void)stem::image::flatfield_2d(
         keel::VolRef<keel::f64>(in_u.as_ref(), H, W, pages), sigma, mask_ref,
         keel::MutVolRef<keel::f64>(out_u.as_mut_ref(), H, W, pages), scratch.allocator());
 
@@ -550,10 +550,10 @@ Value wcodemat(const Value &X, keel::i32 nb, keel::StringRef opt, keel::i32 abso
     lo.reserve(opt.size());
     for (char c : opt) lo.push_back(keel::to_ascii_lower(c));
     if (lo.empty()) lo.assign("mat");
-    keel::image::WcodematMode mode = keel::image::WcodematMode::Mat;
-    if (lo == "mat")      mode = keel::image::WcodematMode::Mat;
-    else if (lo == "row") mode = keel::image::WcodematMode::Row;
-    else if (lo == "col") mode = keel::image::WcodematMode::Col;
+    stem::image::WcodematMode mode = stem::image::WcodematMode::Mat;
+    if (lo == "mat")      mode = stem::image::WcodematMode::Mat;
+    else if (lo == "row") mode = stem::image::WcodematMode::Row;
+    else if (lo == "col") mode = stem::image::WcodematMode::Col;
     else
         throw Error("wcodemat: opt must be 'mat', 'row', or 'col'",
                     0, 0, "wcodemat", "", "numkit:wcodemat:opt");
@@ -571,7 +571,7 @@ Value wcodemat(const Value &X, keel::i32 nb, keel::StringRef opt, keel::i32 abso
     keel::Array<keel::f64> xv(N, 0.0, scratch.allocator());
     for (keel::usize i = 0; i < N; ++i) xv[i] = X.elemAsDouble(i);
     keel::f64 *od = out.doubleDataMut();
-    (void)keel::image::wcodemat(
+    (void)stem::image::wcodemat(
         keel::VolRef<keel::f64>(xv.as_ref(), H, W, P), nb, mode, absol != 0,
         keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(od, N), H, W, P));
     for (keel::usize i = 0; i < N; ++i) od[i] += 1.0;
@@ -585,7 +585,7 @@ Value entropy(const Value &I, keel::i32 nbins, keel::Allocator *mr)
 
     Value Iu = isLogical ? I : im2uint8(I, mr);
     auto [counts, _bins] = imhist(Iu, nbins, mr);
-    const keel::f64 h = keel::image::shannon_entropy(
+    const keel::f64 h = stem::image::shannon_entropy(
         keel::ArrayRef<keel::f64>(counts.doubleData(), keel::as<keel::usize>(nbins)));
     return Value::scalar(h, mr);
 }

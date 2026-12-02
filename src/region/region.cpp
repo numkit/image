@@ -2,13 +2,13 @@
 //
 // Thin Value/argcheck wrappers delegating connected components, binary
 // perimeter/area/Euler/distance transform, Moore-Neighbor boundaries,
-// regionprops, and Freeman chain codes to keel::image.
+// regionprops, and Freeman chain codes to stem::image.
 
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <keel/core.h>
 #include <keel/format.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/math.h>
 #include <keel/ref.h>
@@ -328,7 +328,7 @@ bwlabel(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     keel::Array<keel::i32> L(N, 0, mr);
     keel::i32 K = 0;
     if (N > 0) {
-        const auto kres = keel::image::bwlabel_2d(
+        const auto kres = stem::image::bwlabel_2d(
             keel::MatRef<keel::u8>(fg.span(), H, W), conn,
             keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
         K = kres.value_or(0);
@@ -351,7 +351,7 @@ bwlabeln(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     keel::Array<keel::i32> L(N, 0, mr);
     keel::i32 K = 0;
     if (N > 0) {
-        const auto kres = keel::image::bwlabel_3d(
+        const auto kres = stem::image::bwlabel_3d(
             keel::VolRef<keel::u8>(fg.span(), H, W, D), conn,
             keel::MutVolRef<keel::i32>(L.as_mut_ref(), H, W, D), mr);
         K = kres.value_or(0);
@@ -374,9 +374,9 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     const keel::usize W = BW.dims().cols();
     const keel::usize N = H * W;
     auto fg = view_bw_col_major(BW, mr);
-    keel::image::BwColumnRunsResult rres(mr);
+    stem::image::BwColumnRunsResult rres(mr);
     if (N > 0) {
-        auto r = keel::image::bw_column_runs_2d(
+        auto r = stem::image::bw_column_runs_2d(
             keel::MatRef<keel::u8>(fg.span(), H, W), conn, mr);
         if (r.is_ok()) rres = keel::move(*r);
     }
@@ -489,7 +489,7 @@ Value bwperim(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
     auto fg = view_bw_col_major(BW, mr);
-    (void)keel::image::bwperim_2d(
+    (void)stem::image::bwperim_2d(
         keel::MatRef<keel::u8>(fg.span(), H, W), conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W));
     return out;
@@ -503,7 +503,7 @@ Value bwareaopen(const Value &BW, keel::i32 P, keel::i32 conn, keel::Allocator *
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
     auto fg = view_bw_col_major(BW, mr);
-    (void)keel::image::bwareaopen_2d(
+    (void)stem::image::bwareaopen_2d(
         keel::MatRef<keel::u8>(fg.span(), H, W), P, conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
     return out;
@@ -518,9 +518,9 @@ Value bwboundaries(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *Nout
     const keel::usize N = H * W;
     auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::i32> L(N, 0, mr);
-    keel::image::BoundariesResult bres(mr);
+    stem::image::BoundariesResult bres(mr);
     if (N > 0) {
-        auto r = keel::image::bwboundaries_2d(
+        auto r = stem::image::bwboundaries_2d(
             keel::MatRef<keel::u8>(fg.span(), H, W), conn,
             keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
         if (r.is_ok()) bres = keel::move(*r);
@@ -574,7 +574,7 @@ struct RegionPixelOutputs {
         : pixIdxVals(a), pixListVals(a), pixValVals(a), iAcc(a),
           pixIdxCur(a), pixListColCur(a), pixListRowCur(a), pixValCur(a) {}
 
-    void init(keel::ArrayRef<keel::image::RegionProps2D> props,
+    void init(keel::ArrayRef<stem::image::RegionProps2D> props,
               bool wPixIdx, bool wPixList, bool needIntensity, bool wPixVal,
               keel::Allocator *mr)
     {
@@ -614,7 +614,7 @@ struct RegionPixelOutputs {
         }
     }
 
-    void populateFromRuns(keel::ArrayRef<keel::image::BwColumnRun> runs, keel::usize H, keel::usize N,
+    void populateFromRuns(keel::ArrayRef<stem::image::BwColumnRun> runs, keel::usize H, keel::usize N,
                           bool wPixIdx, bool wPixList, bool needIntensity, bool wWCent, bool wPixVal,
                           const Value &intensity)
     {
@@ -757,18 +757,18 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
         return Value::structArray(0, 1, mr);
     }
 
-    keel::image::RegionPropFlags flags = keel::image::RegionPropFlags::Basic;
-    if (wEllipse) flags = flags | keel::image::RegionPropFlags::Ellipse;
-    if (wPerim)   flags = flags | keel::image::RegionPropFlags::Perimeter;
+    stem::image::RegionPropFlags flags = stem::image::RegionPropFlags::Basic;
+    if (wEllipse) flags = flags | stem::image::RegionPropFlags::Ellipse;
+    if (wPerim)   flags = flags | stem::image::RegionPropFlags::Perimeter;
 
     const bool looksLabelled = has_label_gt_one(BW_or_L);
 
-    keel::Array<keel::image::RegionProps2D> props(mr);
-    keel::Array<keel::image::BwColumnRun> runs(mr);
+    keel::Array<stem::image::RegionProps2D> props(mr);
+    keel::Array<stem::image::BwColumnRun> runs(mr);
     keel::Array<keel::i32> L(mr);
     if (!looksLabelled && !needPixels) {
         auto fg = view_bw_col_major(BW_or_L, mr);
-        auto props_res = keel::image::region_props_bw_2d(
+        auto props_res = stem::image::region_props_bw_2d(
             keel::MatRef<keel::u8>(fg.span(), H, W), 8, flags, mr);
         if (!props_res.is_ok()) {
             return Value::structArray(0, 1, mr);
@@ -776,7 +776,7 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
         props = keel::move(*props_res);
     } else if (!looksLabelled) {
         auto fg = view_bw_col_major(BW_or_L, mr);
-        auto rres = keel::image::region_props_bw_runs_2d(
+        auto rres = stem::image::region_props_bw_runs_2d(
             keel::MatRef<keel::u8>(fg.span(), H, W), 8, flags, mr);
         if (!rres.is_ok()) {
             return Value::structArray(0, 1, mr);
@@ -789,7 +789,7 @@ Value regionprops(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
         if (K_lab <= 0) {
             return Value::structArray(0, 1, mr);
         }
-        auto props_res = keel::image::region_props_2d(
+        auto props_res = stem::image::region_props_2d(
             keel::MatRef<keel::i32>(L.as_ref(), H, W), K_lab, flags, mr);
         if (!props_res.is_ok()) {
             return Value::structArray(keel::as<keel::usize>(K_lab), 1, mr);
@@ -874,7 +874,7 @@ Value bwdist(const Value &BW, keel::Allocator *mr)
     if (H == 0 || W == 0) return out;
     auto fg = view_bw_col_major(BW, mr);
     keel::Array<keel::f64> dist(H * W, 0.0, mr);
-    (void)keel::image::bwdist_euclidean_2d(
+    (void)stem::image::bwdist_euclidean_2d(
         keel::MatRef<keel::u8>(fg.span(), H, W),
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), mr);
     keel::f32 *od = out.singleDataMut();
@@ -920,10 +920,10 @@ Value fchcode(const Value &bound, keel::Allocator *mr)
         rs[k] = bound.elemAsDouble(k);
         cs[k] = bound.elemAsDouble(K + k);
     }
-    auto cc_res = keel::image::freeman_chain_code(rs.as_ref(), cs.as_ref(), mr);
-    keel::image::ChainCodeResult cc = cc_res.is_ok()
+    auto cc_res = stem::image::freeman_chain_code(rs.as_ref(), cs.as_ref(), mr);
+    stem::image::ChainCodeResult cc = cc_res.is_ok()
                                           ? keel::move(*cc_res)
-                                          : keel::image::ChainCodeResult(mr);
+                                          : stem::image::ChainCodeResult(mr);
 
     Value out = Value::structure(mr);
     Value xy0 = Value::matrix(1, 2, ValueType::DOUBLE, mr);
@@ -954,7 +954,7 @@ Value bwareafilt(const Value &BW, keel::f64 lo, keel::f64 hi, keel::usize n_keep
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
     auto fg = view_bw_col_major(BW, mr);
-    (void)keel::image::bwareafilt_2d(
+    (void)stem::image::bwareafilt_2d(
         keel::MatRef<keel::u8>(fg.span(), H, W), lo, hi, n_keep, keep_largest, conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
     return out;
@@ -979,7 +979,7 @@ bwselect(const Value &BW, const Value &cols, const Value &rows, keel::i32 conn,
     }
     auto fg = view_bw_col_major(BW, mr);
     keel::u8 *od = out.logicalDataMut();
-    (void)keel::image::bwselect_2d(
+    (void)stem::image::bwselect_2d(
         keel::MatRef<keel::u8>(fg.span(), H, W), srows.as_ref(), scols.as_ref(), conn,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(od, H * W), H, W), mr);
 
@@ -1000,7 +1000,7 @@ Value bweuler(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     keel::f64 euler = 0.0;
     if (H > 0 && W > 0) {
         auto fg = view_bw_col_major(BW, mr);
-        const auto res = keel::image::bweuler_2d(keel::MatRef<keel::u8>(fg.span(), H, W), conn);
+        const auto res = stem::image::bweuler_2d(keel::MatRef<keel::u8>(fg.span(), H, W), conn);
         euler = res.value_or(0.0);
     }
     return Value::scalar(euler, mr);

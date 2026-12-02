@@ -1,14 +1,14 @@
 // toolboxes/image/src/filter/imreducehaze.cpp
 //
 // Single-image dehazing via dark-channel prior, delegating numerical kernels
-// to keel::image::dehaze.
+// to stem::image::dehaze.
 
 #include <keel/arena.h>
 #include <keel/algo.h>
 #include <keel/math.h>
 #include <keel/array.h>
 #include <keel/core.h>
-#include <keel/image.h>
+#include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/string.h>
@@ -199,13 +199,13 @@ Value imreducehaze(const Value &I, keel::f64 amount,
     t_out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     L_out = Value::matrix(1, P, ValueType::DOUBLE, mr);
 
-    const auto dm = (m == "simpledcp") ? keel::image::DehazeMethod::SimpleDcp
-                                       : keel::image::DehazeMethod::ApproxDcp;
-    const auto dc = (ce == "global") ? keel::image::DehazeContrast::Global
-                  : (ce == "boost")  ? keel::image::DehazeContrast::Boost
-                                     : keel::image::DehazeContrast::None;
+    const auto dm = (m == "simpledcp") ? stem::image::DehazeMethod::SimpleDcp
+                                       : stem::image::DehazeMethod::ApproxDcp;
+    const auto dc = (ce == "global") ? stem::image::DehazeContrast::Global
+                  : (ce == "boost")  ? stem::image::DehazeContrast::Boost
+                                     : stem::image::DehazeContrast::None;
 
-    keel::image::DehazeOptionsF32 opts{};
+    stem::image::DehazeOptionsF32 opts{};
     opts.amount = keel::as<keel::f32>(amount);
     opts.method = dm;
     opts.atm_override = atm_override.as_ref();
@@ -215,7 +215,7 @@ Value imreducehaze(const Value &I, keel::f64 amount,
     keel::Array<keel::f32> t_buf(H * W, 0.0f, scratch.allocator());
     keel::Array<keel::f32> l_buf(P, 0.0f, scratch.allocator());
 
-    (void)keel::image::dehaze(
+    (void)stem::image::dehaze(
         keel::VolRef<keel::f32>(in_buf.as_ref(), H, W, P), opts,
         keel::MutVolRef<keel::f32>(out_buf.as_mut_ref(), H, W, P),
         keel::MutMatRef<keel::f32>(t_buf.as_mut_ref(), H, W),
