@@ -269,10 +269,15 @@ void edgetaper_reg     (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Va
 void fftconv2_reg      (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
 void bestblk_reg       (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
 
-// io/io.cpp
+// io/io.cpp & io/dicom.cpp
 void imread_reg      (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
 void imwrite_reg     (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
 void imfinfo_reg     (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
+void isdicom_reg     (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
+void dicomuid_reg    (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
+void dicominfo_reg   (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
+void dicomread_reg   (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
+void dicomwrite_reg  (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
 
 // segment/segment.cpp
 void dice_reg           (keel::ArrayRef<Value>, keel::usize, keel::MutArrayRef<Value>, CallContext &);
@@ -569,9 +574,14 @@ void ImageLibrary::install(PluginContext &engine)
     reg("transform", "bestblk",       &image::detail::bestblk_reg);
     reg("transform", "phantom",       &image::detail::phantom_reg);
 
-    reg("io", "imread",  &image::detail::imread_reg);
-    reg("io", "imwrite", &image::detail::imwrite_reg);
-    reg("io", "imfinfo", &image::detail::imfinfo_reg);
+    reg("io", "imread",     &image::detail::imread_reg);
+    reg("io", "imwrite",    &image::detail::imwrite_reg);
+    reg("io", "imfinfo",    &image::detail::imfinfo_reg);
+    reg("io", "isdicom",    &image::detail::isdicom_reg);
+    reg("io", "dicomuid",   &image::detail::dicomuid_reg);
+    reg("io", "dicominfo",  &image::detail::dicominfo_reg);
+    reg("io", "dicomread",  &image::detail::dicomread_reg);
+    reg("io", "dicomwrite", &image::detail::dicomwrite_reg);
 
     reg("geom", "imresize",    &image::detail::imresize_reg);
     reg("geom", "imresize3",   &image::detail::imresize3_reg);

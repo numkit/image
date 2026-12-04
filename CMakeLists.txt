@@ -160,12 +160,47 @@ if(NOT TARGET stem::image)
     FetchContent_MakeAvailable(stem_image)
 endif()
 
+# Dependency: keel::dicom (zero-STL DICOM / DICONDE codec)
+if(NOT TARGET keel::dicom)
+    find_package(keel_dicom QUIET CONFIG)
+    if(TARGET keel::keel_dicom AND NOT TARGET keel::dicom)
+        add_library(keel::dicom ALIAS keel::keel_dicom)
+    endif()
+endif()
+if(NOT TARGET keel::dicom)
+    set(KEEL_DICOM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    foreach(_keel_pair
+        "KEEL:keel"
+        "KEEL_COMPRESS:compress"
+        "KEEL_IMAGEFILE:imagefile"
+        "KEEL_DICOM:dicom"
+    )
+        string(REPLACE ":" ";" _keel_parts "${_keel_pair}")
+        list(GET _keel_parts 0 _keel_var)
+        list(GET _keel_parts 1 _keel_dir)
+        if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_${_keel_var})
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/${_keel_dir}/CMakeLists.txt")
+                set(FETCHCONTENT_SOURCE_DIR_${_keel_var} "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/${_keel_dir}" CACHE PATH "Local ${_keel_var} checkout")
+            elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/${_keel_dir}/CMakeLists.txt")
+                set(FETCHCONTENT_SOURCE_DIR_${_keel_var} "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/${_keel_dir}" CACHE PATH "Local ${_keel_var} checkout")
+            endif()
+        endif()
+    endforeach()
+    FetchContent_Declare(
+        keel_dicom
+        GIT_REPOSITORY https://github.com/keelcpp/dicom.git
+        GIT_TAG        32c9de3147822f52cd3f2b6b90386dcaf17847ca
+    )
+    FetchContent_MakeAvailable(keel_dicom)
+endif()
+
 file(GLOB_RECURSE IMAGE_COMPUTE_SOURCES
     "src/arithmetic/*.cpp"
     "src/color/*.cpp"
     "src/contrast/*.cpp"
     "src/filter/*.cpp"
     "src/geom/*.cpp"
+    "src/io/*.cpp"
     "src/morph/*.cpp"
     "src/object/*.cpp"
     "src/quality/*.cpp"
@@ -196,7 +231,7 @@ target_include_directories(numkit_image_core
 
 target_link_libraries(numkit_image_core
     PUBLIC numkit_value numkit_sys numkit_ops numkit_signal_core
-    PRIVATE stem::image
+    PRIVATE stem::image keel::dicom
 )
 
 if(NUMKIT_WITH_SIMD)
