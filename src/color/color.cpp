@@ -3,6 +3,7 @@
 // Colour-space conversions. Portable scalar implementation; SIMD
 // optimisation deferred to a later phase.
 
+#include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/algo.h>
 #include <keel/core.h>
@@ -56,37 +57,26 @@ Layout detect_layout(const Value &x, const char *fn) {
     return lay;
 }
 
-// Read a [0,1] float from an integer image element with class scaling.
-inline keel::f64 element_to_unit(const Value &x, keel::usize i) {
-    const keel::f64 v = x.elemAsDouble(i);
-    switch (x.type()) {
-        case ValueType::DOUBLE:
-        case ValueType::SINGLE:  return v;
-        case ValueType::UINT8:   return v / 255.0;
-        case ValueType::UINT16:  return v / 65535.0;
-        case ValueType::INT16:   return (v + 32768.0) / 65535.0;
-        case ValueType::LOGICAL: return v != 0.0 ? 1.0 : 0.0;
-        default:                 return v;
-    }
-}
-
 Value alloc_out_double(const Layout &lay, keel::Allocator *mr) {
     if (lay.is_3d) return Value::matrix3d(lay.H, lay.W, 3, ValueType::DOUBLE, mr);
     return Value::matrix(lay.H, 3, ValueType::DOUBLE, mr);
 }
 
-// Generic per-pixel transform.
+// Generic per-pixel transform over [0,1] unit-scaled inputs.
 template <typename Op>
 Value pixel_transform(const Value &x, const char *fn, Op op, keel::Allocator *mr) {
     auto lay = detect_layout(x, fn);
     Value out = alloc_out_double(lay, mr);
     if (lay.npix == 0) return out;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const Value u = im2double(x, scratch.allocator());
+    const keel::f64 *ud = u.doubleData();
     keel::f64 *od = out.doubleDataMut();
 
     for (keel::usize p = 0; p < lay.npix; ++p) {
-        const keel::f64 a = element_to_unit(x, p + 0 * lay.s_chan);
-        const keel::f64 b = element_to_unit(x, p + 1 * lay.s_chan);
-        const keel::f64 c = element_to_unit(x, p + 2 * lay.s_chan);
+        const keel::f64 a = ud[p + 0 * lay.s_chan];
+        const keel::f64 b = ud[p + 1 * lay.s_chan];
+        const keel::f64 c = ud[p + 2 * lay.s_chan];
         keel::StaticArray<keel::f64, 3> r = op(a, b, c);
         od[p + 0 * lay.s_chan] = r[0];
         od[p + 1 * lay.s_chan] = r[1];
@@ -103,12 +93,14 @@ Value pixel_transform_raw(const Value &x, const char *fn, Op op, keel::Allocator
     auto lay = detect_layout(x, fn);
     Value out = alloc_out_double(lay, mr);
     if (lay.npix == 0) return out;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto xv = x.viewDouble(scratch);
     keel::f64 *od = out.doubleDataMut();
 
     for (keel::usize p = 0; p < lay.npix; ++p) {
-        const keel::f64 a = x.elemAsDouble(p + 0 * lay.s_chan);
-        const keel::f64 b = x.elemAsDouble(p + 1 * lay.s_chan);
-        const keel::f64 c = x.elemAsDouble(p + 2 * lay.s_chan);
+        const keel::f64 a = xv[p + 0 * lay.s_chan];
+        const keel::f64 b = xv[p + 1 * lay.s_chan];
+        const keel::f64 c = xv[p + 2 * lay.s_chan];
         keel::StaticArray<keel::f64, 3> r = op(a, b, c);
         od[p + 0 * lay.s_chan] = r[0];
         od[p + 1 * lay.s_chan] = r[1];
@@ -123,9 +115,7 @@ Value pixel_transform_raw(const Value &x, const char *fn, Op op, keel::Allocator
 // range, rounded, and saturated.
 Value finalize_class(const Value &res01, ValueType cls, keel::Allocator *mr) {
     if (cls == ValueType::DOUBLE) return res01;
-    const auto &d = res01.dims();
-    Value out = d.is3D() ? Value::matrix3d(d.rows(), d.cols(), d.pages(), cls, mr)
-                         : Value::matrix(d.rows(), d.cols(), cls, mr);
+    Value out = Value::forDimsUninit(res01.dims(), cls, mr);
     const keel::usize N = res01.numel();
     const keel::f64 *rd = res01.doubleData();
     for (keel::usize i = 0; i < N; ++i) {
@@ -139,18 +129,6 @@ Value finalize_class(const Value &res01, ValueType cls, keel::Allocator *mr) {
             default:                 out.doubleDataMut()[i] = v; break;
         }
     }
-    return out;
-}
-
-// Build a [0,1] DOUBLE copy of an image, scaling integer classes by their
-// max (used to normalise integer YCbCr input before the inverse).
-Value to_unit_double(const Value &x, keel::Allocator *mr) {
-    const auto &d = x.dims();
-    Value out = d.is3D() ? Value::matrix3d(d.rows(), d.cols(), d.pages(), ValueType::DOUBLE, mr)
-                         : Value::matrix(d.rows(), d.cols(), ValueType::DOUBLE, mr);
-    const keel::usize N = x.numel();
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::usize i = 0; i < N; ++i) od[i] = element_to_unit(x, i);
     return out;
 }
 
@@ -210,7 +188,7 @@ Value ycbcr2rgb(const Value &x, keel::Allocator *mr) {
     const ValueType cls = x.type();
     const bool isInt = (cls == ValueType::UINT8 || cls == ValueType::UINT16
                         || cls == ValueType::INT16);
-    Value src = isInt ? to_unit_double(x, mr) : x;
+    Value src = isInt ? im2double(x, mr) : x;
     Value res = pixel_transform_raw(src, "ycbcr2rgb", [](keel::f64 y, keel::f64 cb, keel::f64 cr) {
         const auto c = stem::image::ycbcr_to_rgb(y, cb, cr);
         return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};

@@ -21,11 +21,13 @@
 
 #pragma once
 
+#include <keel/arena.h>
 #include <keel/core.h>
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/string.h>
+#include <keel/vmath.h>
 
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
@@ -39,12 +41,7 @@ namespace numkit::image::internal {
 /// Render "2x3x4" for got-clauses.
 inline keel::String shapeOf(const Value &v)
 {
-    const Dims &d = v.dims();
-    keel::String s = keel::format("{}", d.dim(0));
-    for (keel::i32 k = 1; k < d.ndim(); ++k) {
-        keel::format_into(s, "x{}", d.dim(k));
-    }
-    return s;
+    return v.shapeString();
 }
 
 /// Per-entry accepted-class masks, each named after its probe family.
@@ -250,15 +247,8 @@ inline Value coerceToDoubleImage(const Value &v,
         return v;
     if (t == ValueType::SINGLE || t == ValueType::LOGICAL
         || t == ValueType::CHAR || isIntegerType(t)) {
-        const Dims &d = v.dims();
-        Value out = d.is3D()
-            ? Value::matrix3d(d.rows(), d.cols(), d.pages(),
-                              ValueType::DOUBLE, mr)
-            : Value::matrix(d.rows(), d.cols(), ValueType::DOUBLE, mr);
-        const keel::usize n = v.numel();
-        keel::f64 *od = out.doubleDataMut();
-        for (keel::usize i = 0; i < n; ++i)
-            od[i] = v.elemAsDouble(i);
+        Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
+        v.copyAsDouble(out.doubleDataMut());
         return out;
     }
     return v;
@@ -271,15 +261,12 @@ inline Value coerceToLogicalImage(const Value &v,
 {
     if (v.type() == ValueType::LOGICAL)
         return v;
-    const Dims &d = v.dims();
-    Value out = d.is3D()
-        ? Value::matrix3d(d.rows(), d.cols(), d.pages(),
-                          ValueType::LOGICAL, mr)
-        : Value::matrix(d.rows(), d.cols(), ValueType::LOGICAL, mr);
-    const keel::usize n = v.numel();
+    auto scratch = keel::get_scratch(mr);
+    const auto xv = v.viewDouble(scratch);
+    Value out = Value::forDimsUninit(v.dims(), ValueType::LOGICAL, mr);
     keel::u8 *od = out.logicalDataMut();
-    for (keel::usize i = 0; i < n; ++i)
-        od[i] = v.elemAsDouble(i) != 0.0 ? 1 : 0;
+    for (keel::usize i = 0; i < xv.size(); ++i)
+        od[i] = xv[i] != 0.0 ? 1 : 0;
     return out;
 }
 
@@ -295,54 +282,50 @@ inline Value castResultToClass(const Value &result, ValueType target,
     if (rt == target)
         return result;
     const keel::usize n = result.numel();
-    Value out;
-    const Dims &d = result.dims();
-    if (d.is3D())
-        out = Value::matrix3d(d.rows(), d.cols(), d.pages(), target, mr);
-    else
-        out = Value::matrix(d.rows(), d.cols(), target, mr);
+    Value out = Value::forDimsUninit(result.dims(), target, mr);
+    if (n == 0)
+        return out;
+    auto scratch = keel::get_scratch(mr);
     switch (target) {
         case ValueType::DOUBLE: {
-            // The compute buffers are single in a few kernels; the
-            // double-target copy must materialise (default would pass
-            // the single result through unchanged).
-            keel::f64 *od = out.doubleDataMut();
-            for (keel::usize i = 0; i < n; ++i)
-                od[i] = result.elemAsDouble(i);
+            result.copyAsDouble(out.doubleDataMut());
             break;
         }
         case ValueType::SINGLE: {
-            keel::f32 *od = out.singleDataMut();
-            for (keel::usize i = 0; i < n; ++i)
-                od[i] = keel::as<keel::f32>(result.elemAsDouble(i));
+            const auto rv = result.viewDouble(scratch);
+            keel::vmath::convert(rv.data(), out.singleDataMut(), n);
             break;
         }
         case ValueType::LOGICAL: {
+            const auto rv = result.viewDouble(scratch);
             keel::u8 *od = out.logicalDataMut();
             for (keel::usize i = 0; i < n; ++i)
-                od[i] = result.elemAsDouble(i) != 0.0 ? 1 : 0;
+                od[i] = rv[i] != 0.0 ? 1 : 0;
             break;
         }
         case ValueType::UINT8: {
+            const auto rv = result.viewDouble(scratch);
             keel::u8 *od = out.uint8DataMut();
             for (keel::usize i = 0; i < n; ++i) {
-                const keel::f64 x = result.elemAsDouble(i);
+                const keel::f64 x = rv[i];
                 od[i] = keel::as<keel::u8>(x < 0.0 ? 0.0 : (x > 255.0 ? 255.0 : x));
             }
             break;
         }
         case ValueType::UINT16: {
+            const auto rv = result.viewDouble(scratch);
             keel::u16 *od = out.uint16DataMut();
             for (keel::usize i = 0; i < n; ++i) {
-                const keel::f64 x = result.elemAsDouble(i);
+                const keel::f64 x = rv[i];
                 od[i] = keel::as<keel::u16>(x < 0.0 ? 0.0 : (x > 65535.0 ? 65535.0 : x));
             }
             break;
         }
         case ValueType::INT16: {
+            const auto rv = result.viewDouble(scratch);
             keel::i16 *od = out.int16DataMut();
             for (keel::usize i = 0; i < n; ++i) {
-                const keel::f64 x = result.elemAsDouble(i);
+                const keel::f64 x = rv[i];
                 od[i] = keel::as<keel::i16>(x < -32768.0 ? -32768.0 : (x > 32767.0 ? 32767.0 : x));
             }
             break;

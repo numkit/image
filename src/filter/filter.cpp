@@ -732,16 +732,13 @@ Value imfilter(const Value &I, const Value &h, PadMode boundary, keel::f64 pad_v
     if (outH == 0 || outW == 0 || H == 0 || W == 0 || kH == 0 || kW == 0) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> kbuf(kH * kW, scratch.allocator());
-    for (keel::usize i = 0; i < kH * kW; ++i)
-        kbuf[i] = h.elemAsDouble(i);
+    const keel::MatRef<keel::f64> kref = h.viewMatDouble(scratch);
 
     stem::image::ImfilterOptions opts{};
     opts.boundary = to_keel_pad(boundary);
     opts.pad_value = pad_value;
     opts.full = full;
     opts.flip_kernel = flip_kernel;
-    const keel::MatRef<keel::f64> kref(kbuf.as_ref(), kH, kW);
 
     if (I.type() == ValueType::DOUBLE) {
         (void)stem::image::imfilter_2d(
@@ -751,12 +748,10 @@ Value imfilter(const Value &I, const Value &h, PadMode boundary, keel::f64 pad_v
         return out;
     }
 
-    keel::Array<keel::f64> src_f(H * W, scratch.allocator());
-    for (keel::usize i = 0; i < H * W; ++i)
-        src_f[i] = I.elemAsDouble(i);
+    const keel::MatRef<keel::f64> src_ref = I.viewMatDouble(scratch);
     keel::Array<keel::f64> dst_f(outH * outW, scratch.allocator());
     (void)stem::image::imfilter_2d(
-        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), kref, opts,
+        src_ref, kref, opts,
         keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), outH, outW));
     for (keel::usize i = 0; i < outH * outW; ++i)
         store_classed(out, i, dst_f[i], I.type());
@@ -794,12 +789,10 @@ Value imgaussfilt(const Value &I, keel::f64 sigma, keel::i32 filter_size, keel::
         return out;
     }
 
-    keel::Array<keel::f64> src_f(N, scratch.allocator());
+    const keel::MatRef<keel::f64> src_ref = I.viewMatDouble(scratch);
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
-    for (keel::usize i = 0; i < N; ++i)
-        src_f[i] = I.elemAsDouble(i);
     (void)stem::image::gaussian_filter_2d(
-        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), sigma, filter_size, false,
+        src_ref, sigma, filter_size, false,
         keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
@@ -840,12 +833,10 @@ Value imboxfilt(const Value &I, keel::i32 filter_size, keel::Allocator *mr)
         return out;
     }
 
-    keel::Array<keel::f64> src_f(N, scratch.allocator());
+    const keel::MatRef<keel::f64> src_ref = I.viewMatDouble(scratch);
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
-    for (keel::usize i = 0; i < N; ++i)
-        src_f[i] = I.elemAsDouble(i);
     (void)stem::image::box_filter_2d_replicate(
-        keel::MatRef<keel::f64>(src_f.as_ref(), H, W), filter_size,
+        src_ref, filter_size,
         keel::MutMatRef<keel::f64>(dst_f.as_mut_ref(), H, W), scratch.allocator());
     for (keel::usize i = 0; i < N; ++i)
         store_classed(out, i, dst_f[i], I.type());
@@ -868,13 +859,10 @@ Value integralBoxFilter(const Value &I, keel::i32 fH, keel::i32 fW, keel::f64 no
     if (outH == 0 || outW == 0 || C == 0) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::usize inN = H1 * W1 * C;
-    keel::Array<keel::f64> sat(inN, scratch.allocator());
-    for (keel::usize i = 0; i < inN; ++i)
-        sat[i] = I.elemAsDouble(i);
+    const auto sat = I.viewDouble(scratch);
 
     (void)stem::image::integral_box_filter_2d(
-        keel::VolRef<keel::f64>(sat.as_ref(), H1, W1, C), fH, fW, normFactor,
+        keel::VolRef<keel::f64>(sat, H1, W1, C), fH, fW, normFactor,
         keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW * C), outH, outW, C));
     return out;
 }
@@ -896,13 +884,10 @@ Value integralBoxFilter3(const Value &I, keel::i32 fH, keel::i32 fW, keel::i32 f
     if (outH == 0 || outW == 0 || outD == 0) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::usize inN = H1 * W1 * D1;
-    keel::Array<keel::f64> sat(inN, scratch.allocator());
-    for (keel::usize i = 0; i < inN; ++i)
-        sat[i] = I.elemAsDouble(i);
+    const auto sat = I.viewDouble(scratch);
 
     (void)stem::image::integral_box_filter_3d(
-        keel::VolRef<keel::f64>(sat.as_ref(), H1, W1, D1), fH, fW, fP, normFactor,
+        keel::VolRef<keel::f64>(sat, H1, W1, D1), fH, fW, fP, normFactor,
         keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW * outD), outH, outW, outD));
     return out;
 }
@@ -936,12 +921,10 @@ static Value modefilt_impl(const Value &A, keel::i32 fH, keel::i32 fW, keel::i32
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> src_f(N, scratch.allocator());
+    const auto src_f = A.viewDouble(scratch);
     keel::Array<keel::f64> dst_f(N, scratch.allocator());
-    for (keel::usize i = 0; i < N; ++i)
-        src_f[i] = A.elemAsDouble(i);
     (void)stem::image::modefilt(
-        keel::VolRef<keel::f64>(src_f.as_ref(), H, W, D), fH, fW, fD, pm,
+        keel::VolRef<keel::f64>(src_f, H, W, D), fH, fW, fD, pm,
         keel::MutVolRef<keel::f64>(dst_f.as_mut_ref(), H, W, D),
         scratch.allocator());
 

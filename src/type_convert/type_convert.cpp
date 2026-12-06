@@ -1,5 +1,7 @@
 // toolboxes/image/src/type_convert/type_convert.cpp
 
+#include <keel/algo.h>
+#include <keel/arena.h>
 #include <keel/core.h>
 #include <keel/math.h>
 #include <keel/format.h>
@@ -8,6 +10,7 @@
 #include <keel/array.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
+#include <keel/vmath.h>
 #include <numkit/image/type_convert/type_convert.hpp>
 #include <numkit/image/internal/type_gates.hpp>
 
@@ -30,10 +33,8 @@ inline T satCast(keel::f64 v) {
 }
 
 inline Value alloc_like(const Value &x, ValueType t, keel::Allocator *mr) {
-    const auto &d = x.dims();
-    if (x.isScalar()) return Value::scalar(0.0, mr);
-    if (d.is3D()) return Value::matrix3d(d.rows(), d.cols(), d.pages(), t, mr);
-    return Value::matrix(d.rows(), d.cols(), t, mr);
+    if (x.isScalar() && t == ValueType::DOUBLE) return Value::scalar(0.0, mr);
+    return Value::forDims(x.dims(), t, mr);
 }
 
 // Convert one element of source type to a value in [0, 1] (double).
@@ -54,56 +55,69 @@ inline keel::f64 element_to_unit(const Value &x, keel::usize i) {
 template <typename Float>
 Value to_float_impl(const Value &x, ValueType target, keel::Allocator *mr) {
     const keel::usize n = x.numel();
-    Value out;
-    if (x.isScalar()) {
-        out = Value::matrix(1, 1, target, mr);
-    } else {
-        out = alloc_like(x, target, mr);
-    }
+    Value out = x.isScalar() ? Value::matrix(1, 1, target, mr)
+                             : Value::forDimsUninit(x.dims(), target, mr);
     if (n == 0) return out;
 
     Float *od = nullptr;
     if constexpr (keel::IsSame<Float, keel::f64>) od = out.doubleDataMut();
     else                                          od = out.singleDataMut();
 
-    // Typed raw-pointer paths (no per-element element_to_unit/elemAsDouble
-    // dispatch) — contiguous inner loops auto-vectorise. Divisors match
-    // element_to_unit exactly (÷255 / ÷65535, not ×reciprocal) to stay
-    // bit-for-bit identical with the generic path.
+    // SIMD Highway unit-range & float conversion paths via keel::vmath.
     if (!x.isComplex()) {
-        switch (x.type()) {
-            case ValueType::DOUBLE: {
-                const keel::f64 *s = x.doubleData();
-                for (keel::usize i = 0; i < n; ++i) od[i] = static_cast<Float>(s[i]);
-                return out;
+        if constexpr (keel::IsSame<Float, keel::f64>) {
+            switch (x.type()) {
+                case ValueType::DOUBLE:
+                    keel::copy(x.doubleData(), x.doubleData() + n, od);
+                    return out;
+                case ValueType::SINGLE:
+                    keel::vmath::convert(x.singleData(), od, n);
+                    return out;
+                case ValueType::UINT8:
+                    keel::vmath::u8_to_unit_f64(x.uint8Data(), od, n);
+                    return out;
+                case ValueType::UINT16:
+                    keel::vmath::u16_to_unit_f64(x.uint16Data(), od, n);
+                    return out;
+                case ValueType::INT16:
+                    keel::vmath::i16_to_unit_f64(x.int16Data(), od, n);
+                    return out;
+                case ValueType::LOGICAL:
+                    keel::vmath::logical_to_float(x.logicalData(), od, n);
+                    return out;
+                default:
+                    break;
             }
-            case ValueType::SINGLE: {
-                const keel::f32 *s = x.singleData();
-                for (keel::usize i = 0; i < n; ++i) od[i] = static_cast<Float>(s[i]);
-                return out;
+        } else {
+            switch (x.type()) {
+                case ValueType::DOUBLE:
+                    keel::vmath::convert(x.doubleData(), od, n);
+                    return out;
+                case ValueType::SINGLE:
+                    keel::copy(x.singleData(), x.singleData() + n, od);
+                    return out;
+                case ValueType::UINT8: {
+                    const keel::u8 *s = x.uint8Data();
+                    for (keel::usize i = 0; i < n; ++i) od[i] = static_cast<Float>(s[i] / 255.0);
+                    return out;
+                }
+                case ValueType::UINT16: {
+                    const keel::u16 *s = x.uint16Data();
+                    for (keel::usize i = 0; i < n; ++i) od[i] = static_cast<Float>(s[i] / 65535.0);
+                    return out;
+                }
+                case ValueType::INT16: {
+                    const keel::i16 *s = x.int16Data();
+                    for (keel::usize i = 0; i < n; ++i)
+                        od[i] = static_cast<Float>((s[i] + 32768.0) / 65535.0);
+                    return out;
+                }
+                case ValueType::LOGICAL:
+                    keel::vmath::logical_to_float(x.logicalData(), od, n);
+                    return out;
+                default:
+                    break;
             }
-            case ValueType::UINT8: {
-                const keel::u8 *s = x.uint8Data();
-                for (keel::usize i = 0; i < n; ++i) od[i] = static_cast<Float>(s[i] / 255.0);
-                return out;
-            }
-            case ValueType::UINT16: {
-                const keel::u16 *s = x.uint16Data();
-                for (keel::usize i = 0; i < n; ++i) od[i] = static_cast<Float>(s[i] / 65535.0);
-                return out;
-            }
-            case ValueType::INT16: {
-                const keel::i16 *s = x.int16Data();
-                for (keel::usize i = 0; i < n; ++i)
-                    od[i] = static_cast<Float>((s[i] + 32768.0) / 65535.0);
-                return out;
-            }
-            case ValueType::LOGICAL: {
-                const keel::u8 *s = x.logicalData();
-                for (keel::usize i = 0; i < n; ++i) od[i] = s[i] ? Float(1) : Float(0);
-                return out;
-            }
-            default: break;
         }
     }
     for (keel::usize i = 0; i < n; ++i)
@@ -264,12 +278,14 @@ Value im2int16(const Value &x, keel::Allocator *mr) {
 Value mat2gray(const Value &x, keel::f64 lo, keel::f64 hi, keel::Allocator *mr)
 {
     const keel::usize n = x.numel();
+    auto scratch = keel::get_scratch(mr);
+    const auto xv = x.viewDouble(scratch);
     if (keel::is_nan(lo) || keel::is_nan(hi)) {
         // Auto-detect range, ignoring NaNs.
         lo =  keel::Limits<keel::f64>::infinity();
         hi = -keel::Limits<keel::f64>::infinity();
         for (keel::usize i = 0; i < n; ++i) {
-            const keel::f64 v = x.elemAsDouble(i);
+            const keel::f64 v = xv[i];
             if (keel::is_nan(v)) continue;
             if (v < lo) lo = v;
             if (v > hi) hi = v;
@@ -290,7 +306,7 @@ Value mat2gray(const Value &x, keel::f64 lo, keel::f64 hi, keel::Allocator *mr)
     }
     const keel::f64 inv = 1.0 / (hi - lo);
     for (keel::usize i = 0; i < n; ++i) {
-        keel::f64 v = (x.elemAsDouble(i) - lo) * inv;
+        keel::f64 v = (xv[i] - lo) * inv;
         if (v < 0.0) v = 0.0;
         if (v > 1.0) v = 1.0;
         od[i] = v;
