@@ -227,11 +227,12 @@ target_include_directories(numkit_image_core
         $<INSTALL_INTERFACE:include>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/io
 )
 
 target_link_libraries(numkit_image_core
     PUBLIC numkit_value numkit_sys numkit_ops numkit_signal_core
-    PRIVATE stem::image keel::dicom
+    PRIVATE stem::image keel::dicom keel::imagefile
 )
 
 if(NUMKIT_WITH_SIMD)

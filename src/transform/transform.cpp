@@ -22,7 +22,7 @@
 #include <numkit/image/internal/type_gates.hpp>
 #include <numkit/image/filter/filter.hpp>
 
-#include <numkit/signal/transforms/fft.hpp>
+#include <numkit/dsp/fft.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 
