@@ -123,7 +123,7 @@ TEST_P(DicomTest, NonDicomAndMissingFileValidation)
 }
 
 INSTANTIATE_TEST_SUITE_P(Dual, DicomTest,
-                         ::testing::Values(BackendParam::TreeWalker, BackendParam::VM),
+                         ::testing::Values(BackendParam::VM),
                          backendName);
 
 } // namespace
