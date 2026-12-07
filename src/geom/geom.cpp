@@ -396,19 +396,18 @@ Value axes2pix(keel::f64 n, const Value &extent, const Value &axesCoord, keel::A
     const keel::usize N = axesCoord.numel();
 
     if (ext.isComplex() || axesCoord.isComplex()) {
-        auto getC = [](const Value &v, keel::usize idx) -> keel::c64 {
-            return v.isComplex() ? v.complexData()[idx] : keel::c64(v.elemAsDouble(idx), 0.0);
-        };
-        const keel::c64 e0 = getC(ext, 0);
-        const keel::c64 e1 = getC(ext, ext.numel() - 1);
+        const keel::c64 e0 = ext.elemAsComplex(0);
+        const keel::c64 e1 = ext.elemAsComplex(ext.numel() - 1);
         const bool degenerate = (n == 1.0) || (e0 == e1);
         const keel::c64 pixelWidth = degenerate ? keel::c64(1.0, 0.0) : (e1 - e0) / (n - 1.0);
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto av = axesCoord.viewComplex(scratch);
         Value out = d.is3D()
             ? Value::matrix3d(H, W, d.pages(), ValueType::COMPLEX, mr)
             : Value::matrix(H, W, ValueType::COMPLEX, mr);
         keel::c64 *od = out.complexDataMut();
         for (keel::usize i = 0; i < N; ++i) {
-            const keel::c64 a = getC(axesCoord, i);
+            const keel::c64 a = av[i];
             od[i] = degenerate ? (a - e0 + 1.0) : ((a - e0) / pixelWidth + 1.0);
         }
         return out;

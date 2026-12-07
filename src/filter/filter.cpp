@@ -1704,16 +1704,15 @@ Value roifilt2_combine(const Value &I, const Value &filtRes, const Value &BW,
     const keel::usize W = I.dims().cols();
     const keel::usize N = H * W;
     if (filtRes.isComplex() || I.isComplex()) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto iv = I.viewComplex(scratch);
+        auto fv = filtRes.viewComplex(scratch);
+        keel::Array<keel::u8> mask(N, scratch.allocator());
+        BW.copyAsLogicalBytes(mask.as_mut_ref());
         Value out = Value::matrix(H, W, ValueType::COMPLEX, mr);
         auto *od = out.complexDataMut();
-        auto getC = [](const Value &v, keel::usize idx) -> keel::c64 {
-            return v.isComplex() ? v.complexData()[idx]
-                                 : keel::c64(v.elemAsDouble(idx), 0.0);
-        };
-        for (keel::usize i = 0; i < N; ++i) {
-            const bool masked = BW.elemAsDouble(i) != 0.0;
-            od[i] = masked ? getC(filtRes, i) : getC(I, i);
-        }
+        for (keel::usize i = 0; i < N; ++i)
+            od[i] = mask[i] ? fv[i] : iv[i];
         return out;
     }
     const ValueType cls = filtRes.type();

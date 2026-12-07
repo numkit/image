@@ -101,11 +101,8 @@ Value fibermetric(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
             bright_polarity, keel::MutMatRef<keel::f64>(out_buf.as_mut_ref(), H, W),
             scratch.allocator());
     }
-    Value out = is3d ? Value::matrix3d(H, W, D, ValueType::SINGLE, mr)
-                     : Value::matrix(H, W, ValueType::SINGLE, mr);
-    keel::f32 *od = out.singleDataMut();
-    for (keel::usize i = 0; i < N; ++i) od[i] = keel::as<keel::f32>(out_buf[i]);
-    return out;
+    Dims outDims = is3d ? Dims{H, W, D} : Dims{H, W};
+    return Value::fromBuffer(outDims, out_buf.as_ref(), ValueType::SINGLE, mr);
 }
 
 } // namespace numkit::image

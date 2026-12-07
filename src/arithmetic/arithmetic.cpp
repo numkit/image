@@ -349,24 +349,18 @@ Value imapplymatrix(const Value &M, const Value &x, ValueType output_class, keel
             output_class != ValueType::INT16 && output_class != ValueType::COMPLEX)
             throw Error("imapplymatrix: unsupported output class",
                         0, 0, "imapplymatrix", "", "numkit:imapplymatrix:badtype");
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto Mv = M.viewComplex(scratch);
+        auto Xv = x.viewComplex(scratch);
         Value out = (Mrows == 1)
             ? Value::matrix(H, W, ValueType::COMPLEX, mr)
             : Value::matrix3d(H, W, Mrows, ValueType::COMPLEX, mr);
-        auto Mc = [&](keel::usize r, keel::usize c) -> keel::c64 {
-            const keel::usize idx = c * Mrows + r;
-            return M.isComplex() ? M.complexData()[idx]
-                                 : keel::c64(M.elemAsDouble(idx), 0.0);
-        };
-        auto Xc = [&](keel::usize i, keel::usize p) -> keel::c64 {
-            const keel::usize idx = p * plane + i;
-            return x.isComplex() ? x.complexData()[idx]
-                                 : keel::c64(x.elemAsDouble(idx), 0.0);
-        };
         keel::c64 *od = out.complexDataMut();
         for (keel::usize r = 0; r < Mrows; ++r) {
             for (keel::usize i = 0; i < plane; ++i) {
                 keel::c64 acc(0.0, 0.0);
-                for (keel::usize c = 0; c < pages; ++c) acc += Mc(r, c) * Xc(i, c);
+                for (keel::usize c = 0; c < pages; ++c)
+                    acc += Mv[c * Mrows + r] * Xv[c * plane + i];
                 od[r * plane + i] = acc;
             }
         }

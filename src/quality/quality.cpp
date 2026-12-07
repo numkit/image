@@ -35,22 +35,22 @@ keel::f64 class_peak(ValueType t) {
 // real-part difference).
 keel::f64 sum_squared_error(const Value &A, const Value &B) {
     const keel::usize N = A.numel();
-    keel::f64 s = 0.0;
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     if (A.isComplex() || B.isComplex()) {
-        // Either side may be real (complex pairs with double — probed).
-        const bool ac = A.isComplex(), bc = B.isComplex();
+        auto av = A.viewComplex(scratch);
+        auto bv = B.viewComplex(scratch);
+        keel::f64 s = 0.0;
         for (keel::usize i = 0; i < N; ++i) {
-            const auto za = ac ? A.complexData()[i]
-                               : keel::c64(A.elemAsDouble(i), 0.0);
-            const auto zb = bc ? B.complexData()[i]
-                               : keel::c64(B.elemAsDouble(i), 0.0);
-            const auto d = za - zb;
+            const auto d = av[i] - bv[i];
             s += d.real() * d.real() + d.imag() * d.imag();
         }
         return s;
     }
+    auto av = A.viewDouble(scratch);
+    auto bv = B.viewDouble(scratch);
+    keel::f64 s = 0.0;
     for (keel::usize i = 0; i < N; ++i) {
-        const keel::f64 d = A.elemAsDouble(i) - B.elemAsDouble(i);
+        const keel::f64 d = av[i] - bv[i];
         s += d * d;
     }
     return s;

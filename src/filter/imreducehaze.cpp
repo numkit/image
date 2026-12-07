@@ -196,9 +196,6 @@ Value imreducehaze(const Value &I, keel::f64 amount,
     to_single01_buf(I, in_buf);
     keel::Array<keel::f32> out_buf(H * W * P, 0.0f, scratch.allocator());
 
-    t_out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    L_out = Value::matrix(1, P, ValueType::DOUBLE, mr);
-
     const auto dm = (m == "simpledcp") ? stem::image::DehazeMethod::SimpleDcp
                                        : stem::image::DehazeMethod::ApproxDcp;
     const auto dc = (ce == "global") ? stem::image::DehazeContrast::Global
@@ -222,10 +219,8 @@ Value imreducehaze(const Value &I, keel::f64 amount,
         l_buf.as_mut_ref(),
         scratch.allocator());
 
-    keel::f64 *td = t_out.doubleDataMut();
-    for (keel::usize i = 0; i < H * W; ++i) td[i] = keel::as<keel::f64>(t_buf[i]);
-    keel::f64 *ld = L_out.doubleDataMut();
-    for (keel::usize p = 0; p < P; ++p) ld[p] = keel::as<keel::f64>(l_buf[p]);
+    t_out = Value::fromBuffer(Dims{H, W}, t_buf.as_ref(), ValueType::DOUBLE, mr);
+    L_out = Value::fromBuffer(Dims{1, P}, l_buf.as_ref(), ValueType::DOUBLE, mr);
 
     return cast_back_f32(out_buf.as_ref(), H, W, P, d.is3D(), origClass, mr);
 }

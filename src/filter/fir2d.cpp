@@ -24,21 +24,14 @@ namespace {
 
 void copyToF64(const Value &v, keel::Array<keel::f64> &out)
 {
-    const keel::usize n = v.numel();
-    out.resize(n);
-    for (keel::usize i = 0; i < n; ++i) out[i] = v.elemAsDouble(i);
+    out.resize(v.numel());
+    v.copyAsDouble(out.as_mut_ref());
 }
 
 void copyToC64(const Value &v, keel::Array<keel::c64> &out)
 {
-    const keel::usize n = v.numel();
-    out.resize(n);
-    if (v.isComplex()) {
-        const auto *cd = v.complexData();
-        for (keel::usize i = 0; i < n; ++i) out[i] = cd[i];
-    } else {
-        for (keel::usize i = 0; i < n; ++i) out[i] = keel::c64(v.elemAsDouble(i), 0.0);
-    }
+    out.resize(v.numel());
+    v.copyAsComplex(out.as_mut_ref());
 }
 
 void fsamp2_argcheck(const Value &Hd, const Value &f1, const Value &f2)
