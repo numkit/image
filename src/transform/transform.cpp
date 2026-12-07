@@ -23,7 +23,7 @@
 #include <numkit/image/filter/filter.hpp>
 #include <numkit/image/type_convert/type_convert.hpp>
 
-#include <numkit/dsp/fft.hpp>
+#include <numkit/dsp.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <keel/arena.h>
@@ -397,8 +397,8 @@ Value fftconv2(const Value &A, const Value &B, keel::StringRef shape, keel::Allo
     Value Ap = pad_post(A, Hp, Wp);
     Value Bp = pad_post(B, Hp, Wp);
 
-    Value FA = signal::fft2(Ap, -1, -1, mr);
-    Value FB = signal::fft2(Bp, -1, -1, mr);
+    Value FA = dsp::fft2(Ap, Value(), Value(), mr);
+    Value FB = dsp::fft2(Bp, Value(), Value(), mr);
 
     Value FY = Value::matrix(Hp, Wp, ValueType::COMPLEX, mr);
     {
@@ -409,7 +409,7 @@ Value fftconv2(const Value &A, const Value &B, keel::StringRef shape, keel::Allo
         for (keel::usize i = 0; i < N; ++i) y_[i] = a_[i] * b_[i];
     }
 
-    Value Yfull = signal::ifft2(FY, -1, -1, mr);
+    Value Yfull = dsp::ifft2(FY, Value(), Value(), Value(), mr);
     Value Y = Value::matrix(Hf, Wf, Yfull.type(), mr);
     if (Yfull.type() == ValueType::COMPLEX) {
         const keel::c64 *src = Yfull.complexData();
