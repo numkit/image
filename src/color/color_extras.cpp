@@ -36,6 +36,7 @@
 #include <numkit/image/contrast/contrast.hpp>
 
 #include <numkit/ops/matlab_mt19937.hpp>
+#include <numkit/ops/value_factory.hpp>
 
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
@@ -323,15 +324,9 @@ cmunique_core(keel::Array<keel::f64> &c, keel::usize H, keel::usize W,
     for (keel::usize i = 0; i < N; ++i) if (idx_out[i] + 1 > max_c) max_c = idx_out[i] + 1;
     const bool to_uint8 = (max_c <= 256);
 
-    Value Y = to_uint8 ? Value::matrix(H, W, ValueType::UINT8, mr)
-                       : Value::matrix(H, W, ValueType::DOUBLE, mr);
-    if (to_uint8) {
-        keel::u8 *yp = Y.uint8DataMut();
-        for (keel::usize i = 0; i < N; ++i) yp[i] = keel::as<keel::u8>(idx_out[i]);
-    } else {
-        keel::f64 *yp = Y.doubleDataMut();
-        for (keel::usize i = 0; i < N; ++i) yp[i] = keel::as<keel::f64>(idx_out[i] + 1);
-    }
+    Value Y = to_uint8
+        ? Value::fromBuffer(Dims(H, W), idx_out.as_ref(), ValueType::UINT8, mr)
+        : ops::fromIndices0Based(Dims(H, W), idx_out.as_ref(), mr);
 
     Value newmap = Value::matrix(nmap2, 3, ValueType::DOUBLE, mr);
     keel::f64 *np = newmap.doubleDataMut();

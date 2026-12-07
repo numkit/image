@@ -17,6 +17,7 @@
 
 #include <numkit/image/region/region.hpp>
 #include <numkit/image/internal/type_gates.hpp>
+#include <numkit/ops/value_factory.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 
@@ -334,9 +335,7 @@ bwlabel(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         K = kres.value_or(0);
     }
 
-    Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::usize i = 0; i < N; ++i) od[i] = keel::as<keel::f64>(L[i]);
+    Value out = ops::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
     return keel::make_tuple(keel::move(out), Value::scalar(keel::as<keel::f64>(K), mr));
 }
 
@@ -357,12 +356,7 @@ bwlabeln(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         K = kres.value_or(0);
     }
 
-    Value out = (BW.dims().pages() > 1)
-        ? Value::matrix3d(BW.dims().rows(), BW.dims().cols(), BW.dims().pages(),
-                          ValueType::DOUBLE, mr)
-        : Value::matrix(BW.dims().rows(), BW.dims().cols(), ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::usize i = 0; i < N; ++i) od[i] = keel::as<keel::f64>(L[i]);
+    Value out = ops::fromBufferDouble(BW.dims(), L.as_ref(), mr);
     return keel::make_tuple(keel::move(out), Value::scalar(keel::as<keel::f64>(K), mr));
 }
 
@@ -529,10 +523,7 @@ Value bwboundaries(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *Nout
 
     if (Nout) *Nout = K;
     if (Lout) {
-        Value lab = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        keel::f64 *ld = lab.doubleDataMut();
-        for (keel::usize i = 0; i < N; ++i) ld[i] = keel::as<keel::f64>(L[i]);
-        *Lout = keel::move(lab);
+        *Lout = ops::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
     }
 
     Value cellCol = Value::cell(keel::as<keel::usize>(K), 1, mr);
