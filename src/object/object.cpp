@@ -31,27 +31,12 @@ namespace {
 
 keel::Array<keel::f64> extract_double(const Value &V, keel::Allocator *mr)
 {
-    const keel::usize N = V.numel();
-    keel::Array<keel::f64> out(N, mr);
-    if (V.type() == ValueType::DOUBLE) {
-        keel::copy_n(V.doubleData(), N, out.data());
-    } else {
-        for (keel::usize i = 0; i < N; ++i) out[i] = V.elemAsDouble(i);
-    }
-    return out;
+    return V.toDoubleArray(mr);
 }
 
 keel::Array<keel::u8> extract_bw(const Value &BW, keel::Allocator *mr)
 {
-    const keel::usize N = BW.numel();
-    keel::Array<keel::u8> out(N, mr);
-    if (BW.isLogical()) {
-        const keel::u8 *src = BW.logicalData();
-        for (keel::usize i = 0; i < N; ++i) out[i] = src[i] ? 1u : 0u;
-    } else {
-        for (keel::usize i = 0; i < N; ++i) out[i] = (BW.elemAsDouble(i) != 0.0) ? 1u : 0u;
-    }
-    return out;
+    return BW.toLogicalArray(mr);
 }
 
 stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method)

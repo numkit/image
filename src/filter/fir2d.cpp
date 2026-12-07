@@ -24,13 +24,13 @@ namespace {
 
 void copyToF64(const Value &v, keel::Array<keel::f64> &out)
 {
-    out.resize(v.numel());
+    out.resize_uninit(v.numel());
     v.copyAsDouble(out.as_mut_ref());
 }
 
 void copyToC64(const Value &v, keel::Array<keel::c64> &out)
 {
-    out.resize(v.numel());
+    out.resize_uninit(v.numel());
     v.copyAsComplex(out.as_mut_ref());
 }
 

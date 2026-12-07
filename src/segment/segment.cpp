@@ -34,16 +34,12 @@ void requireSameShape(const Value &A, const Value &B, const char *fn)
 
 keel::Array<keel::u8> extract_bw(const Value &V, keel::Allocator *mr)
 {
-    keel::Array<keel::u8> out(V.numel(), 0, mr);
-    V.copyAsLogicalBytes(out.as_mut_ref());
-    return out;
+    return V.toLogicalArray(mr);
 }
 
 keel::Array<keel::f64> extract_double(const Value &V, keel::Allocator *mr)
 {
-    keel::Array<keel::f64> out(V.numel(), 0.0, mr);
-    V.copyAsDouble(out.as_mut_ref());
-    return out;
+    return V.toDoubleArray(mr);
 }
 
 stem::image::GeodesicMetric parse_geodesic_metric(keel::StringRef method, const char *fn)

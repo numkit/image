@@ -96,8 +96,7 @@ void corr2_argcheck(const Value &A, const Value &B) {
 
 keel::Array<keel::f64> promote_msssim_buf(const Value &V, keel::Allocator *alloc) {
     const keel::usize n = V.numel();
-    keel::Array<keel::f64> out(n, 0.0, alloc);
-    V.copyAsDouble(out.as_mut_ref());
+    keel::Array<keel::f64> out = V.toDoubleArray(alloc);
     if (V.type() == ValueType::INT16) {
         const keel::f64 bias = 32768.0;
         keel::vmath::broadcast_2d_colmajor<keel::f64>(
