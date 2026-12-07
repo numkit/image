@@ -1140,243 +1140,39 @@ Value tonemap(const Value &HDR,
 //   J(r,1) = u(1:length(r));
 //   J(g,2) = u(1:length(g));
 //   J(b,3) = u(end-length(b)+1:end);
+namespace {
+
+Value build_named_cmap(stem::image::ColormapKind kind, keel::i32 m, keel::Allocator *mr)
+{
+    if (m < 1) m = 1;
+    const keel::usize mu = keel::as<keel::usize>(m);
+    Value out = Value::matrix(mu, 3, ValueType::DOUBLE, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    (void)stem::image::generate_colormap(
+        kind,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 3 * mu), mu, 3u),
+        scratch.allocator());
+    return out;
+}
+
+} // namespace
+
 Value jet_colormap(keel::i32 m, keel::Allocator *mr)
 {
-    if (m < 1) m = 1;
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    keel::fill(od, od + 3 * keel::as<keel::usize>(m), 0.0);
-    const keel::i32 n = (m + 3) / 4;            // ceil(m/4)
-    const keel::i32 ulen = n + (n - 1) + n;      // length(u)
-    auto u_at = [&](keel::i32 i) -> keel::f64 {     // 1-based
-        if (i <= n) return keel::f64(i) / keel::f64(n);
-        if (i <= 2 * n - 1) return 1.0;
-        return keel::f64(2 * n - 1 + n - (i - 1)) / keel::f64(n);  // (n:-1:1)/n
-    };
-    const keel::i32 gbase = (n + 1) / 2 - (m % 4 == 1 ? 1 : 0);   // 1-based base
-    // For each k=1..ulen: g_k = gbase + k, r_k = g_k + n, b_k = g_k - n.
-    keel::i32 rcount = 0, gcount = 0, bcount = 0;
-    for (keel::i32 k = 1; k <= ulen; ++k) {
-        const keel::i32 g = gbase + k;
-        const keel::i32 r = g + n;
-        const keel::i32 b = g - n;
-        if (r >= 1 && r <= m) {
-            // u(1..length(r)) — k-th valid r maps to u(rcount+1)
-            ++rcount;
-            od[0 * keel::as<keel::usize>(m) + (r - 1)] = u_at(rcount);
-        }
-        if (g >= 1 && g <= m) {
-            ++gcount;
-            od[1 * keel::as<keel::usize>(m) + (g - 1)] = u_at(gcount);
-        }
-        if (b >= 1 && b <= m) ++bcount;  // tally only; assigned below
-    }
-    // b uses u(end-length(b)+1 : end) — i.e. the last bcount entries.
-    keel::i32 bsofar = 0;
-    for (keel::i32 k = 1; k <= ulen; ++k) {
-        const keel::i32 g = gbase + k;
-        const keel::i32 b = g - n;
-        if (b >= 1 && b <= m) {
-            ++bsofar;
-            od[2 * keel::as<keel::usize>(m) + (b - 1)] =
-                u_at(ulen - bcount + bsofar);
-        }
-    }
-    return out;
+    return build_named_cmap(stem::image::ColormapKind::Jet, m, mr);
 }
 
-// ── hsv(N) — MATLAB-canonical HSV colormap ────────────────────────
-// hsv2rgb([h s v]) with h = (0:N-1)'/N, s=v=1.
-Value hsv_colormap(keel::i32 m, keel::Allocator *mr)
-{
-    if (m < 1) m = 1;
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::i32 i = 0; i < m; ++i) {
-        const keel::f64 h = keel::f64(i) / keel::f64(m);     // [0,1)
-        // HSV→RGB, with s=v=1.
-        const keel::f64 hh = h * 6.0;
-        const keel::i32 sect = keel::as<keel::i32>(keel::floor(hh));
-        const keel::f64 f = hh - sect;
-        keel::f64 r = 0, g = 0, b = 0;
-        switch (sect % 6) {
-            case 0: r = 1;     g = f;     b = 0;     break;
-            case 1: r = 1 - f; g = 1;     b = 0;     break;
-            case 2: r = 0;     g = 1;     b = f;     break;
-            case 3: r = 0;     g = 1 - f; b = 1;     break;
-            case 4: r = f;     g = 0;     b = 1;     break;
-            case 5: r = 1;     g = 0;     b = 1 - f; break;
-        }
-        od[0 * keel::as<keel::usize>(m) + i] = r;
-        od[1 * keel::as<keel::usize>(m) + i] = g;
-        od[2 * keel::as<keel::usize>(m) + i] = b;
-    }
-    return out;
-}
-
-// ── parula(N) — MATLAB-canonical parula colormap ──────────────────
-// 64-row reference table from MATLAB R2025b parula.m, linearly
-// interpolated for any N. Reference table copy-pasted verbatim from
-// MATLAB output: type(jet) replaced with type(parula).
-static const keel::f64 kParulaRef[64 * 3] = {
-    0.2422, 0.1504, 0.6603, 0.2504, 0.1650, 0.7076, 0.2578, 0.1818, 0.7511,
-    0.2647, 0.1978, 0.7952, 0.2706, 0.2147, 0.8364, 0.2751, 0.2342, 0.8710,
-    0.2783, 0.2559, 0.8991, 0.2803, 0.2782, 0.9221, 0.2813, 0.3006, 0.9414,
-    0.2810, 0.3228, 0.9579, 0.2795, 0.3447, 0.9717, 0.2760, 0.3667, 0.9829,
-    0.2699, 0.3892, 0.9906, 0.2602, 0.4123, 0.9952, 0.2440, 0.4358, 0.9988,
-    0.2206, 0.4603, 0.9973, 0.1963, 0.4847, 0.9892, 0.1834, 0.5074, 0.9798,
-    0.1786, 0.5289, 0.9682, 0.1764, 0.5499, 0.9520, 0.1687, 0.5703, 0.9359,
-    0.1540, 0.5902, 0.9218, 0.1460, 0.6091, 0.9079, 0.1380, 0.6276, 0.8973,
-    0.1248, 0.6459, 0.8883, 0.1113, 0.6635, 0.8763, 0.0952, 0.6798, 0.8598,
-    0.0689, 0.6948, 0.8394, 0.0297, 0.7082, 0.8163, 0.0036, 0.7203, 0.7917,
-    0.0067, 0.7312, 0.7660, 0.0433, 0.7411, 0.7394, 0.0964, 0.7500, 0.7120,
-    0.1408, 0.7584, 0.6842, 0.1717, 0.7670, 0.6554, 0.1938, 0.7758, 0.6251,
-    0.2161, 0.7843, 0.5923, 0.2470, 0.7918, 0.5567, 0.2906, 0.7973, 0.5188,
-    0.3406, 0.8008, 0.4789, 0.3909, 0.8029, 0.4354, 0.4456, 0.8024, 0.3909,
-    0.5044, 0.7993, 0.3480, 0.5616, 0.7942, 0.3045, 0.6174, 0.7876, 0.2612,
-    0.6720, 0.7793, 0.2227, 0.7242, 0.7698, 0.1910, 0.7738, 0.7598, 0.1646,
-    0.8203, 0.7498, 0.1535, 0.8634, 0.7406, 0.1596, 0.9035, 0.7330, 0.1774,
-    0.9393, 0.7288, 0.2100, 0.9728, 0.7298, 0.2394, 0.9956, 0.7434, 0.2371,
-    0.9970, 0.7659, 0.2199, 0.9952, 0.7893, 0.2028, 0.9892, 0.8136, 0.1885,
-    0.9786, 0.8386, 0.1766, 0.9676, 0.8639, 0.1643, 0.9610, 0.8890, 0.1537,
-    0.9597, 0.9135, 0.1423, 0.9628, 0.9373, 0.1265, 0.9691, 0.9606, 0.1064,
-    0.9769, 0.9839, 0.0805
-};
-
-Value parula_colormap(keel::i32 m, keel::Allocator *mr)
-{
-    if (m < 1) m = 1;
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (m == 1) {
-        od[0] = kParulaRef[0];
-        od[1] = kParulaRef[1];
-        od[2] = kParulaRef[2];
-        return out;
-    }
-    // Linear interp from 64-row reference. MATLAB uses interp1 with
-    // 'linear' between sample positions (0:63)/63 → (0:m-1)/(m-1).
-    for (keel::i32 i = 0; i < m; ++i) {
-        const keel::f64 t = keel::f64(i) / keel::f64(m - 1);
-        const keel::f64 src = t * 63.0;
-        keel::i32 lo = keel::as<keel::i32>(keel::floor(src));
-        keel::i32 hi = lo + 1;
-        if (hi > 63) { hi = 63; lo = 62; }
-        if (lo < 0)  { lo = 0;  hi = 1;  }
-        const keel::f64 a = src - lo;
-        for (keel::i32 ch = 0; ch < 3; ++ch) {
-            const keel::f64 v = (1 - a) * kParulaRef[lo * 3 + ch]
-                           + a       * kParulaRef[hi * 3 + ch];
-            od[ch * keel::as<keel::usize>(m) + i] = v;
-        }
-    }
-    return out;
-}
-
-// ── Other named colormaps — minimal set needed for labeloverlay ───
-// gray, hot, cool, bone — all are simple closed-form linear ramps.
-Value gray_colormap(keel::i32 m, keel::Allocator *mr)
-{
-    if (m < 1) m = 1;
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::i32 i = 0; i < m; ++i) {
-        const keel::f64 g = (m == 1) ? 0.0 : keel::f64(i) / keel::f64(m - 1);
-        od[0 * m + i] = g;
-        od[1 * m + i] = g;
-        od[2 * m + i] = g;
-    }
-    return out;
-}
-
-Value hot_colormap(keel::i32 m, keel::Allocator *mr)
-{
-    // From MATLAB R2025b graphics/hot.m:
-    //   n = fix(3/8*m);  r = [(1:n)'/n; ones(m-n,1)];
-    //   g = [zeros(n,1); (1:n)'/n; ones(m-2*n,1)];
-    //   b = [zeros(2*n,1); (1:m-2*n)'/(m-2*n)];
-    if (m < 1) m = 1;
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    keel::fill(od, od + 3 * m, 0.0);
-    const keel::i32 n = (3 * m) / 8;
-    for (keel::i32 i = 0; i < m; ++i) {
-        keel::f64 r, g, b;
-        if (i < n)               r = keel::f64(i + 1) / keel::f64(n);
-        else                     r = 1.0;
-        if (i < n)               g = 0.0;
-        else if (i < 2 * n)      g = keel::f64(i - n + 1) / keel::f64(n);
-        else                     g = 1.0;
-        if (i < 2 * n)           b = 0.0;
-        else                     b = keel::f64(i - 2 * n + 1) / keel::f64(m - 2 * n);
-        od[0 * m + i] = r;
-        od[1 * m + i] = g;
-        od[2 * m + i] = b;
-    }
-    return out;
-}
-
-Value cool_colormap(keel::i32 m, keel::Allocator *mr)
-{
-    // From graphics/cool.m: r = (0:m-1)'/(m-1); g = 1-r; b = ones(m,1).
-    if (m < 1) m = 1;
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::i32 i = 0; i < m; ++i) {
-        const keel::f64 r = (m == 1) ? 0.0 : keel::f64(i) / keel::f64(m - 1);
-        od[0 * m + i] = r;
-        od[1 * m + i] = 1.0 - r;
-        od[2 * m + i] = 1.0;
-    }
-    return out;
-}
-
-Value bone_colormap(keel::i32 m, keel::Allocator *mr)
-{
-    // bone(m) = (7*gray(m) + hsv-blue ramp)/8 in MATLAB. Specifically:
-    //   bone = (7*gray(m) + [zeros(...); (1:n)'/n; ones(...); ones(...)])/8
-    // Use the form: bone(m) = (7*gray(m) + flipud(hot(m))(:,[3 2 1]))/8.
-    if (m < 1) m = 1;
-    Value g = gray_colormap(m, mr);
-    Value h = hot_colormap(m, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(m), 3,
-                              ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    const keel::f64 *gd = g.doubleData();
-    const keel::f64 *hd = h.doubleData();
-    for (keel::i32 i = 0; i < m; ++i) {
-        // flipud(hot) with channel swap [3 2 1]:
-        const keel::i32 j = m - 1 - i;
-        const keel::f64 r2 = hd[2 * m + j];  // B of flipped → R
-        const keel::f64 g2 = hd[1 * m + j];
-        const keel::f64 b2 = hd[0 * m + j];  // R of flipped → B
-        od[0 * m + i] = (7.0 * gd[0 * m + i] + r2) / 8.0;
-        od[1 * m + i] = (7.0 * gd[1 * m + i] + g2) / 8.0;
-        od[2 * m + i] = (7.0 * gd[2 * m + i] + b2) / 8.0;
-    }
-    return out;
-}
-
-// Dispatch a named MATLAB colormap. Throws for anything not in the
-// supported set.
 Value resolve_named_colormap(keel::StringRef name, keel::i32 N,
                              keel::Allocator *mr)
 {
-    if (name.equals_ignore_ascii_case("jet"))     return jet_colormap(N, mr);
-    if (name.equals_ignore_ascii_case("hsv"))     return hsv_colormap(N, mr);
-    if (name.equals_ignore_ascii_case("parula"))  return parula_colormap(N, mr);
+    if (name.equals_ignore_ascii_case("jet"))    return build_named_cmap(stem::image::ColormapKind::Jet, N, mr);
+    if (name.equals_ignore_ascii_case("hsv"))    return build_named_cmap(stem::image::ColormapKind::Hsv, N, mr);
+    if (name.equals_ignore_ascii_case("parula")) return build_named_cmap(stem::image::ColormapKind::Parula, N, mr);
     if (name.equals_ignore_ascii_case("gray") ||
-        name.equals_ignore_ascii_case("grey"))
-                                                  return gray_colormap(N, mr);
-    if (name.equals_ignore_ascii_case("hot"))     return hot_colormap(N, mr);
-    if (name.equals_ignore_ascii_case("cool"))    return cool_colormap(N, mr);
-    if (name.equals_ignore_ascii_case("bone"))    return bone_colormap(N, mr);
+        name.equals_ignore_ascii_case("grey"))   return build_named_cmap(stem::image::ColormapKind::Gray, N, mr);
+    if (name.equals_ignore_ascii_case("hot"))    return build_named_cmap(stem::image::ColormapKind::Hot, N, mr);
+    if (name.equals_ignore_ascii_case("cool"))   return build_named_cmap(stem::image::ColormapKind::Cool, N, mr);
+    if (name.equals_ignore_ascii_case("bone"))   return build_named_cmap(stem::image::ColormapKind::Bone, N, mr);
     throw Error(keel::format("labeloverlay: unsupported colormap name '{}' "
                              "(supported: jet, hsv, parula, gray, hot, cool, bone)",
                              name),

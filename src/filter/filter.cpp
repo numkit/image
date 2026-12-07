@@ -113,8 +113,7 @@ keel::Array<keel::u8> unpack_domain(const Value &domain, keel::usize default_sz,
     dom_w = domain.dims().cols();
     const keel::usize n = dom_h * dom_w;
     keel::Array<keel::u8> out(n, keel::u8{0}, alloc);
-    for (keel::usize i = 0; i < n; ++i)
-        out[i] = (domain.elemAsDouble(i) != 0.0) ? 1u : 0u;
+    domain.copyAsLogicalBytes(out.as_mut_ref());
     return out;
 }
 
@@ -255,72 +254,21 @@ template <typename T>
 void im2col_sliding_ptr(const T *ad, T *bd, keel::usize H, keel::usize W,
                         keel::i32 m, keel::i32 n)
 {
-    const keel::usize outH = keel::as<keel::usize>(m * n);
-    const keel::usize Hp = H - keel::as<keel::usize>(m) + 1;
-    const keel::usize Wp = W - keel::as<keel::usize>(n) + 1;
-    keel::usize col = 0;
-    for (keel::usize c0 = 0; c0 < Wp; ++c0) {
-        for (keel::usize r0 = 0; r0 < Hp; ++r0) {
-            keel::usize off = col * outH;
-            for (keel::i32 bc = 0; bc < n; ++bc) {
-                const keel::usize Acol = (c0 + keel::as<keel::usize>(bc)) * H;
-                for (keel::i32 br = 0; br < m; ++br)
-                    bd[off++] = ad[Acol + r0 + keel::as<keel::usize>(br)];
-            }
-            ++col;
-        }
-    }
+    stem::image::im2col_sliding(ad, bd, H, W, keel::as<keel::usize>(m), keel::as<keel::usize>(n));
 }
 
 template <typename T>
 void im2col_distinct_ptr(const T *ad, T *bd, keel::usize H, keel::usize W,
                          keel::i32 m, keel::i32 n)
 {
-    const keel::usize outH = keel::as<keel::usize>(m * n);
-    const keel::usize Hb = (H + keel::as<keel::usize>(m) - 1) / keel::as<keel::usize>(m);
-    const keel::usize Wb = (W + keel::as<keel::usize>(n) - 1) / keel::as<keel::usize>(n);
-    keel::usize col = 0;
-    for (keel::usize bj = 0; bj < Wb; ++bj) {
-        for (keel::usize bi = 0; bi < Hb; ++bi) {
-            keel::usize off = col * outH;
-            for (keel::i32 bc = 0; bc < n; ++bc) {
-                const keel::usize cc = bj * keel::as<keel::usize>(n) + keel::as<keel::usize>(bc);
-                if (cc >= W) { off += keel::as<keel::usize>(m); continue; }
-                const keel::usize Acol = cc * H;
-                for (keel::i32 br = 0; br < m; ++br) {
-                    const keel::usize rr = bi * keel::as<keel::usize>(m) + keel::as<keel::usize>(br);
-                    if (rr < H) bd[off] = ad[Acol + rr];
-                    ++off;
-                }
-            }
-            ++col;
-        }
-    }
+    stem::image::im2col_distinct(ad, bd, H, W, keel::as<keel::usize>(m), keel::as<keel::usize>(n));
 }
 
 template <typename T>
 void col2im_distinct_ptr(const T *bd, T *ad, keel::usize mm, keel::usize nn,
                          keel::i32 m, keel::i32 n)
 {
-    const keel::usize Hb = (mm + keel::as<keel::usize>(m) - 1) / keel::as<keel::usize>(m);
-    const keel::usize outH = keel::as<keel::usize>(m * n);
-    keel::usize col = 0;
-    for (keel::usize bj = 0; bj < (nn + keel::as<keel::usize>(n) - 1) / keel::as<keel::usize>(n); ++bj) {
-        for (keel::usize bi = 0; bi < Hb; ++bi) {
-            keel::usize off = col * outH;
-            for (keel::i32 bc = 0; bc < n; ++bc) {
-                const keel::usize cc = bj * keel::as<keel::usize>(n) + keel::as<keel::usize>(bc);
-                if (cc >= nn) { off += keel::as<keel::usize>(m); continue; }
-                const keel::usize Acol = cc * mm;
-                for (keel::i32 br = 0; br < m; ++br) {
-                    const keel::usize rr = bi * keel::as<keel::usize>(m) + keel::as<keel::usize>(br);
-                    if (rr < mm) ad[Acol + rr] = bd[off];
-                    ++off;
-                }
-            }
-            ++col;
-        }
-    }
+    stem::image::col2im_distinct(bd, ad, mm, nn, keel::as<keel::usize>(m), keel::as<keel::usize>(n));
 }
 
 void im2col_argcheck(const Value &A, keel::i32 m, keel::i32 n, keel::StringRef block_type)

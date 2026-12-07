@@ -62,9 +62,9 @@ Value alloc_out_double(const Layout &lay, keel::Allocator *mr) {
     return Value::matrix(lay.H, 3, ValueType::DOUBLE, mr);
 }
 
-// Generic per-pixel transform over [0,1] unit-scaled inputs.
-template <typename Op>
-Value pixel_transform(const Value &x, const char *fn, Op op, keel::Allocator *mr) {
+template <typename PlanarFn>
+Value planar_transform_unit(const Value &x, const char *fn, PlanarFn planar_fn,
+                            keel::Allocator *mr) {
     auto lay = detect_layout(x, fn);
     Value out = alloc_out_double(lay, mr);
     if (lay.npix == 0) return out;
@@ -72,63 +72,55 @@ Value pixel_transform(const Value &x, const char *fn, Op op, keel::Allocator *mr
     const Value u = im2double(x, scratch.allocator());
     const keel::f64 *ud = u.doubleData();
     keel::f64 *od = out.doubleDataMut();
-
-    for (keel::usize p = 0; p < lay.npix; ++p) {
-        const keel::f64 a = ud[p + 0 * lay.s_chan];
-        const keel::f64 b = ud[p + 1 * lay.s_chan];
-        const keel::f64 c = ud[p + 2 * lay.s_chan];
-        keel::StaticArray<keel::f64, 3> r = op(a, b, c);
-        od[p + 0 * lay.s_chan] = r[0];
-        od[p + 1 * lay.s_chan] = r[1];
-        od[p + 2 * lay.s_chan] = r[2];
-    }
+    const keel::usize n = lay.npix;
+    (void)planar_fn(keel::ArrayRef<keel::f64>(ud + 0 * n, n),
+                    keel::ArrayRef<keel::f64>(ud + 1 * n, n),
+                    keel::ArrayRef<keel::f64>(ud + 2 * n, n),
+                    keel::MutArrayRef<keel::f64>(od + 0 * n, n),
+                    keel::MutArrayRef<keel::f64>(od + 1 * n, n),
+                    keel::MutArrayRef<keel::f64>(od + 2 * n, n));
     return out;
 }
 
-// Same as pixel_transform but without the unit-scale conversion: input
-// is read as raw doubles (used for HSV / YCbCr / Lab → RGB where the
-// input is already in the appropriate domain).
-template <typename Op>
-Value pixel_transform_raw(const Value &x, const char *fn, Op op, keel::Allocator *mr) {
+template <typename PlanarFn>
+Value planar_transform_raw(const Value &x, const char *fn, PlanarFn planar_fn,
+                           keel::Allocator *mr) {
     auto lay = detect_layout(x, fn);
     Value out = alloc_out_double(lay, mr);
     if (lay.npix == 0) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto xv = x.viewDouble(scratch);
     keel::f64 *od = out.doubleDataMut();
-
-    for (keel::usize p = 0; p < lay.npix; ++p) {
-        const keel::f64 a = xv[p + 0 * lay.s_chan];
-        const keel::f64 b = xv[p + 1 * lay.s_chan];
-        const keel::f64 c = xv[p + 2 * lay.s_chan];
-        keel::StaticArray<keel::f64, 3> r = op(a, b, c);
-        od[p + 0 * lay.s_chan] = r[0];
-        od[p + 1 * lay.s_chan] = r[1];
-        od[p + 2 * lay.s_chan] = r[2];
-    }
+    const keel::usize n = lay.npix;
+    (void)planar_fn(xv.slice(0 * n, n), xv.slice(1 * n, n), xv.slice(2 * n, n),
+                    keel::MutArrayRef<keel::f64>(od + 0 * n, n),
+                    keel::MutArrayRef<keel::f64>(od + 1 * n, n),
+                    keel::MutArrayRef<keel::f64>(od + 2 * n, n));
     return out;
 }
 
-// Convert a [0,1] DOUBLE result into the requested output class, matching
-// MATLAB's class-preserving colour conversions: DOUBLE passes through,
-// SINGLE is cast, and integer classes are scaled to their full studio
-// range, rounded, and saturated.
 Value finalize_class(const Value &res01, ValueType cls, keel::Allocator *mr) {
-    if (cls == ValueType::DOUBLE) return res01;
-    Value out = Value::forDimsUninit(res01.dims(), cls, mr);
-    const keel::usize N = res01.numel();
-    const keel::f64 *rd = res01.doubleData();
-    for (keel::usize i = 0; i < N; ++i) {
-        const keel::f64 v = rd[i];
-        const keel::f64 c = keel::clamp(v, 0.0, 1.0);
-        switch (cls) {
-            case ValueType::SINGLE: out.singleDataMut()[i] = keel::as<keel::f32>(v); break;
-            case ValueType::UINT8:  out.uint8DataMut()[i]  = keel::as<keel::u8>(keel::round_i64(c * 255.0)); break;
-            case ValueType::UINT16: out.uint16DataMut()[i] = keel::as<keel::u16>(keel::round_i64(c * 65535.0)); break;
-            case ValueType::INT16:  out.int16DataMut()[i]  = keel::as<keel::i16>(keel::round_i64(c * 65535.0) - 32768); break;
-            default:                 out.doubleDataMut()[i] = v; break;
-        }
+    switch (cls) {
+        case ValueType::DOUBLE: return res01;
+        case ValueType::SINGLE: return Value::fromBuffer(res01.dims(),
+                                    keel::ArrayRef<keel::f64>(res01.doubleData(), res01.numel()),
+                                    ValueType::SINGLE, mr);
+        case ValueType::UINT8:  return im2uint8(res01, mr);
+        case ValueType::UINT16: return im2uint16(res01, mr);
+        case ValueType::INT16:  return im2int16(res01, mr);
+        default:                return res01;
     }
+}
+
+Value build_colormap_value(stem::image::ColormapKind kind, keel::i32 n, keel::Allocator *mr) {
+    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
+    const keel::usize nu = keel::as<keel::usize>(n);
+    Value out = Value::matrix(nu, 3, ValueType::DOUBLE, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    (void)stem::image::generate_colormap(
+        kind,
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 3 * nu), nu, 3u),
+        scratch.allocator());
     return out;
 }
 
@@ -138,48 +130,24 @@ void color_layout_argcheck(const Value &x, const char *fn) {
 
 } // anonymous
 
-// ════════════════════════════════════════════════════════════════════
-// RGB ↔ HSV  (MATLAB convention: all channels in [0, 1])
-// ════════════════════════════════════════════════════════════════════
-
 Value rgb2hsv(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "rgb2hsv");
-    return pixel_transform(x, "rgb2hsv", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = stem::image::rgb_to_hsv(r, g, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_unit(x, "rgb2hsv", stem::image::rgb_to_hsv_planar, mr);
 }
 
 Value hsv2rgb(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "hsv2rgb");
-    return pixel_transform_raw(x, "hsv2rgb", [](keel::f64 h, keel::f64 s, keel::f64 v) {
-        const auto c = stem::image::hsv_to_rgb(h, s, v);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_raw(x, "hsv2rgb", stem::image::hsv_to_rgb_planar, mr);
 }
 
 Value rgb2ntsc(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "rgb2ntsc");
-    return pixel_transform(x, "rgb2ntsc", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = stem::image::rgb_to_ntsc(r, g, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_unit(x, "rgb2ntsc", stem::image::rgb_to_ntsc_planar, mr);
 }
 
 Value ntsc2rgb(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "ntsc2rgb");
-    return pixel_transform_raw(x, "ntsc2rgb", [](keel::f64 y, keel::f64 i, keel::f64 q) {
-        const auto c = stem::image::ntsc_to_rgb(y, i, q);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_raw(x, "ntsc2rgb", stem::image::ntsc_to_rgb_planar, mr);
 }
 
 Value rgb2ycbcr(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "rgb2ycbcr");
-    Value res = pixel_transform(x, "rgb2ycbcr", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = stem::image::rgb_to_ycbcr(r, g, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    Value res = planar_transform_unit(x, "rgb2ycbcr", stem::image::rgb_to_ycbcr_planar, mr);
     return finalize_class(res, x.type(), mr);
 }
 
@@ -189,59 +157,32 @@ Value ycbcr2rgb(const Value &x, keel::Allocator *mr) {
     const bool isInt = (cls == ValueType::UINT8 || cls == ValueType::UINT16
                         || cls == ValueType::INT16);
     Value src = isInt ? im2double(x, mr) : x;
-    Value res = pixel_transform_raw(src, "ycbcr2rgb", [](keel::f64 y, keel::f64 cb, keel::f64 cr) {
-        const auto c = stem::image::ycbcr_to_rgb(y, cb, cr);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    Value res = planar_transform_raw(src, "ycbcr2rgb", stem::image::ycbcr_to_rgb_planar, mr);
     return finalize_class(res, cls, mr);
 }
 
 Value rgb2xyz(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "rgb2xyz");
-    return pixel_transform(x, "rgb2xyz", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = stem::image::rgb_to_xyz(r, g, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_unit(x, "rgb2xyz", stem::image::rgb_to_xyz_planar, mr);
 }
 
 Value xyz2rgb(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "xyz2rgb");
-    return pixel_transform_raw(x, "xyz2rgb", [](keel::f64 X, keel::f64 Y, keel::f64 Z) {
-        const auto c = stem::image::xyz_to_rgb(X, Y, Z);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_raw(x, "xyz2rgb", stem::image::xyz_to_rgb_planar, mr);
 }
 
 Value xyz2lab(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "xyz2lab");
-    return pixel_transform_raw(x, "xyz2lab", [](keel::f64 X, keel::f64 Y, keel::f64 Z) {
-        const auto c = stem::image::xyz_to_lab(X, Y, Z);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_raw(x, "xyz2lab", stem::image::xyz_to_lab_planar, mr);
 }
 
 Value lab2xyz(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "lab2xyz");
-    return pixel_transform_raw(x, "lab2xyz", [](keel::f64 L, keel::f64 a, keel::f64 b) {
-        const auto c = stem::image::lab_to_xyz(L, a, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_raw(x, "lab2xyz", stem::image::lab_to_xyz_planar, mr);
 }
 
 Value rgb2lab(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "rgb2xyz");
-    return pixel_transform(x, "rgb2xyz", [](keel::f64 r, keel::f64 g, keel::f64 b) {
-        const auto c = stem::image::rgb_to_lab(r, g, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_unit(x, "rgb2xyz", stem::image::rgb_to_lab_planar, mr);
 }
 
 Value lab2rgb(const Value &x, keel::Allocator *mr) {
-    color_layout_argcheck(x, "lab2xyz");
-    return pixel_transform_raw(x, "lab2xyz", [](keel::f64 L, keel::f64 a, keel::f64 b) {
-        const auto c = stem::image::lab_to_rgb(L, a, b);
-        return keel::StaticArray<keel::f64, 3>{c.c0, c.c1, c.c2};
-    }, mr);
+    return planar_transform_raw(x, "lab2xyz", stem::image::lab_to_rgb_planar, mr);
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -439,15 +380,9 @@ Value lab2single(const Value &lab, keel::Allocator *mr)
     if (lab.type() == ValueType::SINGLE) return lab;
     lab_layout_argcheck(lab, "lab2double");
     Value asDouble = lab2double(lab, mr);
-    auto L = detect_lab_layout(asDouble, "lab2single");
-    Value out = L.is_3d
-        ? Value::matrix3d(L.H, L.W, 3, ValueType::SINGLE, mr)
-        : Value::matrix(L.H, 3, ValueType::SINGLE, mr);
-    keel::f32 *of = out.singleDataMut();
-    const keel::f64 *src = asDouble.doubleData();
-    for (keel::usize i = 0; i < 3 * L.npix; ++i)
-        of[i] = keel::as<keel::f32>(src[i]);
-    return out;
+    return Value::fromBuffer(asDouble.dims(),
+                             keel::ArrayRef<keel::f64>(asDouble.doubleData(), asDouble.numel()),
+                             ValueType::SINGLE, mr);
 }
 
 Value lab2uint8(const Value &lab, keel::Allocator *mr)
@@ -534,44 +469,6 @@ Value lab2uint16(const Value &lab, keel::Allocator *mr)
 
 namespace {
 
-void wavelength_to_rgb(keel::f64 lambda, keel::f64 gamma,
-                       keel::f64 &r, keel::f64 &g, keel::f64 &b)
-{
-    r = g = b = 0.0;
-    if (lambda < 380.0 || lambda > 780.0) return;   // out-of-band → black
-
-    if (lambda < 440.0) {
-        r = -(lambda - 440.0) / 60.0;
-        b = 1.0;
-    } else if (lambda < 490.0) {
-        g = (lambda - 440.0) / 50.0;
-        b = 1.0;
-    } else if (lambda < 510.0) {
-        g = 1.0;
-        b = -(lambda - 510.0) / 20.0;
-    } else if (lambda < 580.0) {
-        r = (lambda - 510.0) / 70.0;
-        g = 1.0;
-    } else if (lambda < 645.0) {
-        r = 1.0;
-        g = -(lambda - 645.0) / 65.0;
-    } else {
-        r = 1.0;
-    }
-
-    keel::f64 factor = 0.0;
-    if (lambda >= 380.0 && lambda < 420.0)
-        factor = 0.3 + 0.7 * (lambda - 380.0) / 40.0;
-    else if (lambda <= 700.0)
-        factor = 1.0;
-    else if (lambda <= 780.0)
-        factor = 0.3 + 0.7 * (780.0 - lambda) / 80.0;
-
-    r = keel::pow(r * factor, gamma);
-    g = keel::pow(g * factor, gamma);
-    b = keel::pow(b * factor, gamma);
-}
-
 void colorgradient_argcheck(const Value &C, const Value &w, keel::i32 n)
 {
     internal::requireImageClass(C, "colorgradient", "C", 1,
@@ -604,17 +501,6 @@ void wavelength2rgb_argcheck(keel::f64 gamma, keel::StringRef out_class)
         !out_class.equals_ignore_ascii_case("int16"))
         throw Error("wavelength2rgb: unsupported class",
                     0, 0, "wavelength2rgb", "", "numkit:wavelength2rgb:cls");
-}
-
-void colorangle_argcheck(const Value &rgb1, const Value &rgb2)
-{
-    const auto a = rgb_rows(rgb1, "RGB1");
-    const auto b = rgb_rows(rgb2, "RGB2");
-    const keel::usize Na = a.size() / 3;
-    const keel::usize Nb = b.size() / 3;
-    if (Na != Nb && Na != 1 && Nb != 1)
-        throw Error("colorangle: RGB1 and RGB2 must broadcast (N or 1)",
-                    0, 0, "colorangle", "", "numkit:colorangle:size");
 }
 
 void xyz2double_argcheck(const Value &xyz)
@@ -806,47 +692,22 @@ Value colorgradient(const Value &C, const Value &w, keel::i32 n, keel::Allocator
 Value wavelength2rgb(const Value &wavelength, keel::StringRef out_class, keel::f64 gamma, keel::Allocator *mr)
 {
     wavelength2rgb_argcheck(gamma, out_class);
-    if (!(gamma >= 0.0 && gamma <= 1.0))
-        throw Error("wavelength2rgb: gamma must be in [0, 1]",
-                    0, 0, "wavelength2rgb", "", "numkit:wavelength2rgb:gamma");
-
     const auto &d = wavelength.dims();
     const keel::usize N = wavelength.numel();
     if (N == 0)
         return Value::matrix(0, 0, ValueType::DOUBLE, mr);
 
-    // Decide output shape:
-    //   scalar λ            → 1×3 row.
-    //   row vector 1×N       → 1×N×3.
-    //   column vector N×1   → N×1×3.
-    //   matrix M×N (>=2x2)  → M×N×3.
-    Value out;
-    keel::usize H, W, plane;
-    if (N == 1) {
-        out = Value::matrix(1, 3, ValueType::DOUBLE, mr);
-        H = 1; W = 3; plane = 3;
-    } else {
-        H = d.rows(); W = d.cols();
-        out = Value::matrix3d(H, W, 3, ValueType::DOUBLE, mr);
-        plane = H * W;
-    }
+    Value out = (N == 1) ? Value::matrix(1, 3, ValueType::DOUBLE, mr)
+                         : Value::matrix3d(d.rows(), d.cols(), 3, ValueType::DOUBLE, mr);
+    const keel::usize plane = (N == 1) ? 1 : N;
     keel::f64 *od = out.doubleDataMut();
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    (void)stem::image::wavelength_to_rgb_planar(
+        wavelength.viewDouble(scratch), gamma,
+        keel::MutArrayRef<keel::f64>(od + 0 * plane, N),
+        keel::MutArrayRef<keel::f64>(od + 1 * plane, N),
+        keel::MutArrayRef<keel::f64>(od + 2 * plane, N));
 
-    if (N == 1) {
-        keel::f64 r, g, b;
-        wavelength_to_rgb(wavelength.toScalar(), gamma, r, g, b);
-        od[0] = r; od[1] = g; od[2] = b;
-    } else {
-        for (keel::usize i = 0; i < N; ++i) {
-            keel::f64 r, g, b;
-            wavelength_to_rgb(wavelength.elemAsDouble(i), gamma, r, g, b);
-            od[0 * plane + i] = r;
-            od[1 * plane + i] = g;
-            od[2 * plane + i] = b;
-        }
-    }
-
-    // Cast to requested class.
     if (out_class.empty() || out_class.equals_ignore_ascii_case("double")) return out;
     if (out_class.equals_ignore_ascii_case("single")) return im2single(out, mr);
     if (out_class.equals_ignore_ascii_case("uint8"))  return im2uint8(out, mr);
@@ -858,7 +719,6 @@ Value wavelength2rgb(const Value &wavelength, keel::StringRef out_class, keel::f
 
 Value colorangle(const Value &rgb1, const Value &rgb2, keel::Allocator *mr)
 {
-    colorangle_argcheck(rgb1, rgb2);
     const auto a = rgb_rows(rgb1, "RGB1");
     const auto b = rgb_rows(rgb2, "RGB2");
     const keel::usize Na = a.size() / 3;
@@ -867,479 +727,44 @@ Value colorangle(const Value &rgb1, const Value &rgb2, keel::Allocator *mr)
         throw Error("colorangle: RGB1 and RGB2 must broadcast (N or 1)",
                     0, 0, "colorangle", "", "numkit:colorangle:size");
     const keel::usize N = keel::max(Na, Nb);
-
     Value out = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-    if (N == 0) return out;
-    keel::f64 *od = out.doubleDataMut();
-
-    for (keel::usize i = 0; i < N; ++i) {
-        const keel::f64 *ai = &a[(Na == 1 ? 0 : i) * 3];
-        const keel::f64 *bi = &b[(Nb == 1 ? 0 : i) * 3];
-        const keel::f64 dot = ai[0]*bi[0] + ai[1]*bi[1] + ai[2]*bi[2];
-        const keel::f64 na  = keel::sqrt(ai[0]*ai[0] + ai[1]*ai[1] + ai[2]*ai[2]);
-        const keel::f64 nb  = keel::sqrt(bi[0]*bi[0] + bi[1]*bi[1] + bi[2]*bi[2]);
-        keel::f64 angle;
-        if (na == 0.0 && nb == 0.0)      angle = 0.0;
-        else if (na == 0.0 || nb == 0.0) angle = keel::kNaN;
-        else {
-            keel::f64 c = dot / (na * nb);
-            if (c >  1.0) c =  1.0;
-            if (c < -1.0) c = -1.0;
-            angle = keel::acos(c) * 180.0 / keel::kPi;
-        }
-        od[i] = angle;
+    if (N > 0) {
+        (void)stem::image::colorangle_rgb(
+            a.as_ref(), b.as_ref(),
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
     }
     return out;
 }
 
-Value gray_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = od[1] = od[2] = 0.0;
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::f64 v = keel::as<keel::f64>(i) * inv;
-        // col-major: column 0 (R), column 1 (G), column 2 (B).
-        od[0 * n + i] = v;
-        od[1 * n + i] = v;
-        od[2 * n + i] = v;
-    }
-    return out;
-}
-
-Value hot_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    auto R = [&](keel::i32 r) -> keel::f64 & { return od[0 * n + r]; };
-    auto G = [&](keel::i32 r) -> keel::f64 & { return od[1 * n + r]; };
-    auto B = [&](keel::i32 r) -> keel::f64 & { return od[2 * n + r]; };
-    if (n == 1) {
-        R(0) = G(0) = B(0) = 1.0;
-        return out;
-    }
-    if (n == 2) {
-        R(0) = G(0) = 1.0; B(0) = 0.5;
-        R(1) = G(1) = B(1) = 1.0;
-        return out;
-    }
-    // n > 2
-    const keel::i32 idx = keel::as<keel::i32>(keel::floor(3.0 / 8.0 * n));
-    const keel::i32 nel = idx;
-    // R: r(1:idx) = i/nel; r(idx+1:end) = 1.
-    for (keel::i32 i = 0; i < n; ++i) R(i) = 1.0;
-    for (keel::i32 i = 0; i < nel; ++i) R(i) = keel::as<keel::f64>(i + 1) / nel;
-    // G: g(1:idx) = 0; g(idx+1:2*idx) = (1..idx)/idx; g(2*idx+1:end) = 1.
-    for (keel::i32 i = 0; i < n; ++i) G(i) = 0.0;
-    for (keel::i32 i = 0; i < idx; ++i) G(idx + i) = keel::as<keel::f64>(i + 1) / idx;
-    for (keel::i32 i = 2 * idx; i < n; ++i) G(i) = 1.0;
-    // B: b(idx2:end) = (1..nel2)/nel2 where idx2 = 2*idx, nel2 = n - 2*idx.
-    for (keel::i32 i = 0; i < n; ++i) B(i) = 0.0;
-    const keel::i32 idx2 = 2 * idx;
-    const keel::i32 nel2 = n - idx2;
-    for (keel::i32 i = 0; i < nel2; ++i) B(idx2 + i) = keel::as<keel::f64>(i + 1) / nel2;
-    return out;
-}
-
-Value cool_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0]     = 0.0;  // R
-        od[1]     = 1.0;  // G
-        od[2]     = 1.0;  // B
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::f64 r = keel::as<keel::f64>(i) * inv;
-        od[0 * n + i] = r;
-        od[1 * n + i] = 1.0 - r;
-        od[2 * n + i] = 1.0;
-    }
-    return out;
-}
-
-Value spring_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = 1.0; od[1] = 0.0; od[2] = 1.0;
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::f64 g = keel::as<keel::f64>(i) * inv;
-        od[0 * n + i] = 1.0;
-        od[1 * n + i] = g;
-        od[2 * n + i] = 1.0 - g;
-    }
-    return out;
-}
-
-Value summer_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = 0.0; od[1] = 0.5; od[2] = 0.4;
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::f64 r = keel::as<keel::f64>(i) * inv;
-        od[0 * n + i] = r;
-        od[1 * n + i] = 0.5 + 0.5 * r;
-        od[2 * n + i] = 0.4;
-    }
-    return out;
-}
-
-Value autumn_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = 1.0; od[1] = 0.0; od[2] = 0.0;
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        od[0 * n + i] = 1.0;
-        od[1 * n + i] = keel::as<keel::f64>(i) * inv;
-        od[2 * n + i] = 0.0;
-    }
-    return out;
-}
-
-Value winter_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = 0.0; od[1] = 0.0; od[2] = 1.0;
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::f64 g = keel::as<keel::f64>(i) * inv;
-        od[0 * n + i] = 0.0;
-        od[1 * n + i] = g;
-        od[2 * n + i] = 1.0 - 0.5 * g;
-    }
-    return out;
-}
-
-Value copper_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = od[1] = od[2] = 0.0;
-        return out;
-    }
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::f64 x = keel::as<keel::f64>(i) * inv;
-        keel::f64 r = 1.25 * x;
-        if (r > 1.0) r = 1.0;
-        od[0 * n + i] = r;
-        od[1 * n + i] = 0.7812 * x;
-        od[2 * n + i] = 0.4975 * x;
-    }
-    return out;
-}
-
-Value pink_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        const keel::f64 v = keel::sqrt(1.0 / 3.0);
-        od[0] = v; od[1] = v; od[2] = v;
-        return out;
-    }
-    if (n == 2) {
-        const keel::f64 s = keel::sqrt(1.0 / 3.0);
-        const keel::f64 s2 = keel::sqrt(1.0 / 6.0);
-        od[0 * n + 0] = s;  od[1 * n + 0] = s;  od[2 * n + 0] = s2;
-        od[0 * n + 1] = 1;  od[1 * n + 1] = 1;  od[2 * n + 1] = 1;
-        return out;
-    }
-    // n > 2.
-    const keel::i32 IDX = keel::as<keel::i32>(keel::floor(3.0 / 8.0 * n));
-    const keel::f64 base = 1.0 / (3.0 * IDX);
-    const keel::f64 inv  = 1.0 / keel::as<keel::f64>(n - 1);
-    keel::Array<keel::f64> r(n), g(n), b(n);
-
-    // R channel.
-    const keel::f64 r_end = (2.0 / 3.0) * (IDX - 1) * inv + 1.0 / 3.0;
-    if (IDX == 1) {
-        r[0] = base;
-    } else {
-        for (keel::i32 i = 0; i < IDX; ++i)
-            r[i] = base + (r_end - base) * i / (IDX - 1);
-    }
-    for (keel::i32 i = IDX; i < n; ++i)
-        r[i] = (2.0 / 3.0) * i * inv + 1.0 / 3.0;
-
-    // G channel: 3-piece. Initial fill, then linspace overwrites overlap.
-    for (keel::i32 i = 0; i < IDX; ++i)
-        g[i] = (2.0 / 3.0) * i * inv;
-    {
-        const keel::f64 a = (2.0 / 3.0) * (IDX - 1) * inv;
-        const keel::f64 bb = (2.0 / 3.0) * (2 * IDX - 1) * inv + 1.0 / 3.0;
-        const keel::i32 len = IDX + 1;
-        for (keel::i32 j = 0; j < len; ++j) {
-            const keel::i32 pos = IDX - 1 + j;
-            if (pos < 0 || pos >= n) continue;
-            g[pos] = a + (bb - a) * j / (len - 1);
-        }
-    }
-    for (keel::i32 i = 2 * IDX; i < n; ++i)
-        g[i] = (2.0 / 3.0) * i * inv + 1.0 / 3.0;
-
-    // B channel: linear up to 2*IDX-1, then linspace to 1.
-    const keel::i32 upto = keel::min(2 * IDX, n);
-    for (keel::i32 i = 0; i < upto; ++i)
-        b[i] = (2.0 / 3.0) * i * inv;
-    {
-        const keel::i32 b_start = 2 * IDX - 1;
-        if (b_start >= 0 && b_start < n) {
-            const keel::i32 len = n - 2 * IDX + 1;
-            const keel::f64 a = (2.0 / 3.0) * b_start * inv;
-            for (keel::i32 j = 0; j < len; ++j) {
-                const keel::i32 pos = b_start + j;
-                if (pos >= n) break;
-                b[pos] = a + (1.0 - a) * j / (len - 1);
-            }
-        }
-    }
-
-    for (keel::i32 i = 0; i < n; ++i) {
-        od[0 * n + i] = keel::sqrt(r[i]);
-        od[1 * n + i] = keel::sqrt(g[i]);
-        od[2 * n + i] = keel::sqrt(b[i]);
-    }
-    return out;
-}
-
-Value hsv_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    if (n == 1) {
-        Value out = Value::matrix(1, 3, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
-        od[0] = 1.0; od[1] = 0.0; od[2] = 0.0;
-        return out;
-    }
-    // Build N×3 [hue, 1, 1] then dispatch through hsv2rgb.
-    Value hsv_in = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *id = hsv_in.doubleDataMut();
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n);
-    for (keel::i32 i = 0; i < n; ++i) {
-        id[0 * n + i] = keel::as<keel::f64>(i) * inv;  // hue
-        id[1 * n + i] = 1.0;                            // saturation
-        id[2 * n + i] = 1.0;                            // value
-    }
-    return hsv2rgb(hsv_in, mr);
-}
-
-Value flag_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    static constexpr keel::f64 kFlag[4][3] = {
-        {1.0, 0.0, 0.0}, {1.0, 1.0, 1.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, 0.0}
-    };
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::i32 k = i % 4;
-        od[0 * n + i] = kFlag[k][0];
-        od[1 * n + i] = kFlag[k][1];
-        od[2 * n + i] = kFlag[k][2];
-    }
-    return out;
-}
-
-Value prism_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    static constexpr keel::f64 kPrism[6][3] = {
-        {1.0, 0.0,        0.0},
-        {1.0, 0.5,        0.0},
-        {1.0, 1.0,        0.0},
-        {0.0, 1.0,        0.0},
-        {0.0, 0.0,        1.0},
-        {2.0 / 3.0, 0.0,  1.0}
-    };
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::i32 k = i % 6;
-        od[0 * n + i] = kPrism[k][0];
-        od[1 * n + i] = kPrism[k][1];
-        od[2 * n + i] = kPrism[k][2];
-    }
-    return out;
-}
-
-Value lines_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        // MATLAB special-case: lines(1) → [0 0 1] (last fallback blue).
-        od[0] = 0.0; od[1] = 0.0; od[2] = 1.0;
-        return out;
-    }
-    // MATLAB R2025b factory axes colororder (7 rows).
-    static constexpr keel::f64 kLines[7][3] = {
-        {0.066, 0.443, 0.745},
-        {0.866, 0.329, 0.000},
-        {0.929, 0.694, 0.125},
-        {0.521, 0.086, 0.819},
-        {0.231, 0.666, 0.196},
-        {0.184, 0.745, 0.937},
-        {0.819, 0.015, 0.545}
-    };
-    for (keel::i32 i = 0; i < n; ++i) {
-        const keel::i32 k = i % 7;
-        od[0 * n + i] = kLines[k][0];
-        od[1 * n + i] = kLines[k][1];
-        od[2 * n + i] = kLines[k][2];
-    }
-    return out;
-}
-
-Value bone_cmap(keel::i32 n, keel::Allocator *mr)
-{
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    if (n == 1) {
-        od[0] = 0.125; od[1] = 0.125; od[2] = 0.125;
-        return out;
-    }
-    if (n == 2) {
-        od[0 * n + 0] = 1.0 / 16.0;
-        od[1 * n + 0] = 0.125;
-        od[2 * n + 0] = 0.125;
-        od[0 * n + 1] = 1.0;
-        od[1 * n + 1] = 1.0;
-        od[2 * n + 1] = 1.0;
-        return out;
-    }
-    // n > 2.
-    const keel::f64 inv = 1.0 / keel::as<keel::f64>(n - 1);
-    auto x = [&](keel::i32 i) { return keel::as<keel::f64>(i) * inv; };
-    keel::Array<keel::f64> r(n), g(n), b(n);
-
-    // R channel.
-    const keel::i32 IDX_R = keel::as<keel::i32>(keel::floor(0.75 * n));
-    const keel::i32 nel_R = n - IDX_R + 1;
-    const keel::i32 rem8  = n % 8;
-    keel::f64 base_R = 0.0;
-    if (rem8 == 2 || rem8 == 4)        base_R = 1.0 / (16.0 + 2.0 * (n - rem8));
-    else if (rem8 == 5 || rem8 == 7)   base_R = 1.0 / (24.0 + 2.0 * (n - rem8));
-    for (keel::i32 i = 0; i < IDX_R; ++i) r[i] = (7.0 / 8.0) * x(i);
-    {
-        const keel::f64 a  = (7.0 / 8.0) * x(IDX_R - 1) + base_R;
-        const keel::f64 bb = 1.0;
-        for (keel::i32 j = 0; j < nel_R; ++j) {
-            const keel::i32 pos = IDX_R - 1 + j;
-            if (pos < 0 || pos >= n) continue;
-            r[pos] = a + (bb - a) * j / (nel_R - 1);
-        }
-    }
-
-    // G channel.
-    const keel::i32 IDX_G = keel::as<keel::i32>(keel::floor(0.375 * n));
-    for (keel::i32 i = 0; i < IDX_G; ++i) g[i] = (7.0 / 8.0) * x(i);
-    {
-        const keel::i32 len = IDX_G + 1;  // 1-based length idx..2*idx
-        const keel::f64 a  = (7.0 / 8.0) * x(IDX_G - 1);
-        const keel::f64 bb = (7.0 / 8.0) * x(2 * IDX_G - 1) + 0.125;
-        for (keel::i32 j = 0; j < len; ++j) {
-            const keel::i32 pos = IDX_G - 1 + j;
-            if (pos < 0 || pos >= n) continue;
-            g[pos] = a + (bb - a) * j / (len - 1);
-        }
-    }
-    for (keel::i32 i = 2 * IDX_G; i < n; ++i)
-        g[i] = (7.0 / 8.0) * x(i) + 0.125;
-
-    // B channel.
-    {
-        const keel::f64 base_B = 1.0 / (8.0 * IDX_G);
-        const keel::f64 a  = base_B;
-        const keel::f64 bb = (7.0 / 8.0) * x(IDX_G - 1) + 0.125;
-        const keel::i32 nel_B = IDX_G;
-        for (keel::i32 j = 0; j < nel_B; ++j) {
-            const keel::i32 pos = j;
-            if (pos < 0 || pos >= n) continue;
-            b[pos] = a + (bb - a) * j / (nel_B - 1);
-        }
-    }
-    for (keel::i32 i = IDX_G - 1; i < n; ++i)
-        b[i] = (7.0 / 8.0) * x(i) + 0.125;
-
-    for (keel::i32 i = 0; i < n; ++i) {
-        od[0 * n + i] = r[i];
-        od[1 * n + i] = g[i];
-        od[2 * n + i] = b[i];
-    }
-    return out;
-}
+Value gray_cmap(keel::i32 n, keel::Allocator *mr)   { return build_colormap_value(stem::image::ColormapKind::Gray, n, mr); }
+Value hot_cmap(keel::i32 n, keel::Allocator *mr)    { return build_colormap_value(stem::image::ColormapKind::Hot, n, mr); }
+Value cool_cmap(keel::i32 n, keel::Allocator *mr)   { return build_colormap_value(stem::image::ColormapKind::Cool, n, mr); }
+Value spring_cmap(keel::i32 n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Spring, n, mr); }
+Value summer_cmap(keel::i32 n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Summer, n, mr); }
+Value autumn_cmap(keel::i32 n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Autumn, n, mr); }
+Value winter_cmap(keel::i32 n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Winter, n, mr); }
+Value copper_cmap(keel::i32 n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Copper, n, mr); }
+Value pink_cmap(keel::i32 n, keel::Allocator *mr)   { return build_colormap_value(stem::image::ColormapKind::Pink, n, mr); }
+Value hsv_cmap(keel::i32 n, keel::Allocator *mr)    { return build_colormap_value(stem::image::ColormapKind::Hsv, n, mr); }
+Value flag_cmap(keel::i32 n, keel::Allocator *mr)   { return build_colormap_value(stem::image::ColormapKind::Flag, n, mr); }
+Value prism_cmap(keel::i32 n, keel::Allocator *mr)  { return build_colormap_value(stem::image::ColormapKind::Prism, n, mr); }
+Value lines_cmap(keel::i32 n, keel::Allocator *mr)  { return build_colormap_value(stem::image::ColormapKind::Lines, n, mr); }
+Value bone_cmap(keel::i32 n, keel::Allocator *mr)   { return build_colormap_value(stem::image::ColormapKind::Bone, n, mr); }
 
 Value rgb2lin(const Value &A, keel::Allocator *mr)
 {
-    // MATLAB R2025b convention: int classes float to single; else keep
-    // input class. Range outside [0, 1] is allowed — the function uses
-    // sign(x) * f(|x|) so negatives mirror through the gamma curve.
-    Value in;
-    if (A.type() == ValueType::DOUBLE) in = A;
-    else if (A.type() == ValueType::SINGLE) in = A;
-    else in = im2single(A, mr);
-
-    auto sRGBtoLin = [](keel::f64 x) -> keel::f64 {
-        const keel::f64 s = (x < 0.0) ? -1.0 : 1.0;
-        const keel::f64 ax = keel::abs(x);
-        if (ax < 0.04045) return s * (ax / 12.92);
-        return s * keel::pow((ax + 0.055) / 1.055, 2.4);
-    };
-
-    const auto &d = in.dims();
-    Value out = d.is3D()
-        ? Value::matrix3d(d.rows(), d.cols(), d.pages(), in.type(), mr)
-        : Value::matrix(d.rows(), d.cols(), in.type(), mr);
+    Value in = (A.type() == ValueType::DOUBLE || A.type() == ValueType::SINGLE)
+                   ? A : im2single(A, mr);
+    Value out = Value::forDims(in.dims(), in.type(), mr);
     const keel::usize N = in.numel();
-
     if (in.type() == ValueType::DOUBLE) {
-        const keel::f64 *pin = in.doubleData();
-        keel::f64 *pout = out.doubleDataMut();
-        for (keel::usize i = 0; i < N; ++i) pout[i] = sRGBtoLin(pin[i]);
+        (void)stem::image::srgb_to_linear_signed(
+            keel::ArrayRef<keel::f64>(in.doubleData(), N),
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
     } else {
-        const keel::f32 *pin = in.singleData();
-        keel::f32 *pout = out.singleDataMut();
-        for (keel::usize i = 0; i < N; ++i)
-            pout[i] = keel::as<keel::f32>(sRGBtoLin(keel::as<keel::f64>(pin[i])));
+        (void)stem::image::srgb_to_linear_signed(
+            keel::ArrayRef<keel::f32>(in.singleData(), N),
+            keel::MutArrayRef<keel::f32>(out.singleDataMut(), N));
     }
     return out;
 }
@@ -1573,45 +998,25 @@ Value whitepoint(keel::StringRef illuminant, keel::Allocator *mr)
 
 Value lin2rgb(const Value &A, keel::Allocator *mr)
 {
-    Value in;
-    if (A.type() == ValueType::DOUBLE) in = A;
-    else if (A.type() == ValueType::SINGLE) in = A;
-    else in = im2single(A, mr);
-
-    auto linTosRGB = [](keel::f64 x) -> keel::f64 {
-        const keel::f64 s = (x < 0.0) ? -1.0 : 1.0;
-        const keel::f64 ax = keel::abs(x);
-        if (ax <= 0.0031308) return s * (12.92 * ax);
-        return s * (1.055 * keel::pow(ax, 1.0 / 2.4) - 0.055);
-    };
-
-    const auto &d = in.dims();
-    Value out = d.is3D()
-        ? Value::matrix3d(d.rows(), d.cols(), d.pages(), in.type(), mr)
-        : Value::matrix(d.rows(), d.cols(), in.type(), mr);
+    Value in = (A.type() == ValueType::DOUBLE || A.type() == ValueType::SINGLE)
+                   ? A : im2single(A, mr);
+    Value out = Value::forDims(in.dims(), in.type(), mr);
     const keel::usize N = in.numel();
-
     if (in.type() == ValueType::DOUBLE) {
-        const keel::f64 *pin = in.doubleData();
-        keel::f64 *pout = out.doubleDataMut();
-        for (keel::usize i = 0; i < N; ++i) pout[i] = linTosRGB(pin[i]);
+        (void)stem::image::linear_to_srgb_signed(
+            keel::ArrayRef<keel::f64>(in.doubleData(), N),
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
     } else {
-        const keel::f32 *pin = in.singleData();
-        keel::f32 *pout = out.singleDataMut();
-        for (keel::usize i = 0; i < N; ++i)
-            pout[i] = keel::as<keel::f32>(linTosRGB(keel::as<keel::f64>(pin[i])));
+        (void)stem::image::linear_to_srgb_signed(
+            keel::ArrayRef<keel::f32>(in.singleData(), N),
+            keel::MutArrayRef<keel::f32>(out.singleDataMut(), N));
     }
     return out;
 }
 
 Value white_cmap(keel::i32 n, keel::Allocator *mr)
 {
-    if (n <= 0) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    Value out = Value::matrix(keel::as<keel::usize>(n), 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    const keel::usize total = keel::as<keel::usize>(n) * 3;
-    for (keel::usize i = 0; i < total; ++i) od[i] = 1.0;
-    return out;
+    return build_colormap_value(stem::image::ColormapKind::White, n, mr);
 }
 
 Value cmap2gray(const Value &cmap, keel::Allocator *mr)

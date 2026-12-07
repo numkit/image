@@ -34,26 +34,15 @@ void requireSameShape(const Value &A, const Value &B, const char *fn)
 
 keel::Array<keel::u8> extract_bw(const Value &V, keel::Allocator *mr)
 {
-    const keel::usize N = V.numel();
-    keel::Array<keel::u8> out(N, mr);
-    if (V.isLogical()) {
-        const keel::u8 *src = V.logicalData();
-        for (keel::usize i = 0; i < N; ++i) out[i] = src[i] ? 1u : 0u;
-    } else {
-        for (keel::usize i = 0; i < N; ++i) out[i] = (V.elemAsDouble(i) != 0.0) ? 1u : 0u;
-    }
+    keel::Array<keel::u8> out(V.numel(), 0, mr);
+    V.copyAsLogicalBytes(out.as_mut_ref());
     return out;
 }
 
 keel::Array<keel::f64> extract_double(const Value &V, keel::Allocator *mr)
 {
-    const keel::usize N = V.numel();
-    keel::Array<keel::f64> out(N, mr);
-    if (V.type() == ValueType::DOUBLE) {
-        keel::copy_n(V.doubleData(), N, out.data());
-    } else {
-        for (keel::usize i = 0; i < N; ++i) out[i] = V.elemAsDouble(i);
-    }
+    keel::Array<keel::f64> out(V.numel(), 0.0, mr);
+    V.copyAsDouble(out.as_mut_ref());
     return out;
 }
 
@@ -197,21 +186,13 @@ Value graydiffweight(const Value &I, keel::f64 ref_gray_val,
     const ValueType outT = (I.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
     const auto &d = I.dims();
     const keel::usize N = I.numel();
-    Value W = d.is3D() ? Value::matrix3d(d.rows(), d.cols(), d.pages(), outT, mr)
-                       : Value::matrix(d.rows(), d.cols(), outT, mr);
-    if (N == 0) return W;
+    if (N == 0) return Value::forDims(d, outT, mr);
 
     auto in = extract_double(I, mr);
     keel::Array<keel::f64> wbuf(N, 0.0, mr);
     (void)stem::image::graydiffweight(in.as_ref(), ref_gray_val, rolloff_factor, cutoff,
                                       wbuf.as_mut_ref());
-    if (outT == ValueType::DOUBLE) {
-        keel::copy_n(wbuf.data(), N, W.doubleDataMut());
-    } else {
-        keel::f32 *p = W.singleDataMut();
-        for (keel::usize i = 0; i < N; ++i) p[i] = keel::as<keel::f32>(wbuf[i]);
-    }
-    return W;
+    return Value::fromBuffer(d, wbuf.as_ref(), outT, mr);
 }
 
 Value gradientweight(const Value &I, keel::f64 sigma_x, keel::f64 sigma_y,
@@ -234,21 +215,14 @@ Value gradientweight(const Value &I, keel::f64 sigma_x, keel::f64 sigma_y,
 
     const ValueType outT = (I.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
     const keel::usize H = I.dims().rows(), W_ = I.dims().cols(), N = H * W_;
-    Value Wout = Value::matrix(H, W_, outT, mr);
-    if (N == 0) return Wout;
+    if (N == 0) return Value::matrix(H, W_, outT, mr);
 
     auto in = extract_double(I, mr);
     keel::Array<keel::f64> wbuf(N, 0.0, mr);
     (void)stem::image::gradientweight_2d(
         keel::MatRef<keel::f64>(in.as_ref(), H, W_), sigma_x, sigma_y,
         rolloff_factor, weight_cutoff, keel::MutMatRef<keel::f64>(wbuf.as_mut_ref(), H, W_), mr);
-    if (outT == ValueType::DOUBLE) {
-        keel::copy_n(wbuf.data(), N, Wout.doubleDataMut());
-    } else {
-        keel::f32 *p = Wout.singleDataMut();
-        for (keel::usize i = 0; i < N; ++i) p[i] = keel::as<keel::f32>(wbuf[i]);
-    }
-    return Wout;
+    return Value::fromBuffer(Dims{H, W_}, wbuf.as_ref(), outT, mr);
 }
 
 Value regionfill(const Value &I, const Value &mask, keel::Allocator *mr)
@@ -400,13 +374,7 @@ Value graydist(const Value &I, const Value &seeds, keel::StringRef method, keel:
     (void)stem::image::graydist_2d(
         keel::MatRef<keel::f64>(idata.as_ref(), H, W), sidx.as_ref(), metric,
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), mr);
-    if (outT == ValueType::DOUBLE) {
-        keel::copy_n(dist.data(), N, T.doubleDataMut());
-    } else {
-        keel::f32 *p = T.singleDataMut();
-        for (keel::usize i = 0; i < N; ++i) p[i] = keel::as<keel::f32>(dist[i]);
-    }
-    return T;
+    return Value::fromBuffer(Dims{H, W}, dist.as_ref(), outT, mr);
 }
 
 Value bwdistgeodesic(const Value &BW, const Value &seeds, keel::StringRef method,
@@ -419,8 +387,7 @@ Value bwdistgeodesic(const Value &BW, const Value &seeds, keel::StringRef method
     const auto metric = parse_geodesic_metric(method, "bwdistgeodesic");
 
     const keel::usize H = BW.dims().rows(), W = BW.dims().cols(), N = H * W;
-    Value D = Value::matrix(H, W, ValueType::SINGLE, mr);
-    if (N == 0) return D;
+    if (N == 0) return Value::matrix(H, W, ValueType::SINGLE, mr);
 
     keel::Array<keel::usize> sidx(mr);
     sidx.reserve(seeds.numel());
@@ -441,9 +408,7 @@ Value bwdistgeodesic(const Value &BW, const Value &seeds, keel::StringRef method
     (void)stem::image::bwdistgeodesic_2d(
         keel::MatRef<keel::u8>(mask.as_ref(), H, W), sidx.as_ref(), metric,
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), mr);
-    keel::f32 *dp = D.singleDataMut();
-    for (keel::usize i = 0; i < N; ++i) dp[i] = keel::as<keel::f32>(dist[i]);
-    return D;
+    return Value::fromBuffer(Dims{H, W}, dist.as_ref(), ValueType::SINGLE, mr);
 }
 
 Value imoverlay(const Value &I, const Value &BW, const Value &color, keel::Allocator *mr)
@@ -586,19 +551,10 @@ Value watershed(const Value &A, keel::i32 conn, keel::Allocator *mr)
                                     ? keel::as<keel::u32>(*nb_res)
                                     : 0u;
 
-    if (numBasins <= 255u) {
-        Value out = Value::matrix(H, W, ValueType::UINT8, mr);
-        for (keel::usize i = 0; i < N; ++i) out.uint8DataMut()[i] = keel::as<keel::u8>(L[i]);
-        return out;
-    }
-    if (numBasins <= 65535u) {
-        Value out = Value::matrix(H, W, ValueType::UINT16, mr);
-        for (keel::usize i = 0; i < N; ++i) out.uint16DataMut()[i] = keel::as<keel::u16>(L[i]);
-        return out;
-    }
-    Value out = Value::matrix(H, W, ValueType::UINT32, mr);
-    for (keel::usize i = 0; i < N; ++i) out.uint32DataMut()[i] = keel::as<keel::u32>(L[i]);
-    return out;
+    const ValueType outCls = (numBasins <= 255u)   ? ValueType::UINT8
+                           : (numBasins <= 65535u) ? ValueType::UINT16
+                                                   : ValueType::UINT32;
+    return Value::fromBuffer(Dims{H, W}, L.as_ref(), outCls, mr);
 }
 
 } // namespace numkit::image
