@@ -312,8 +312,8 @@ namespace numkit {
 
 void ImageLibrary::install(PluginContext &engine)
 {
-    auto reg = [&](const char *sub, const char *name, ExternalFunc fn) {
-        engine.registerFunction(keel::format("image.{}", sub), name, keel::move(fn));
+    auto reg = [&](const char *sub, const char *name, BuiltinFn fn) {
+        engine.registerFunction(keel::format("image.{}", sub), name, fn);
         // compat.* registration removed — bare-name resolver replaces it
     };
 

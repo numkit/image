@@ -145,13 +145,12 @@ int numkit_image_register_fn(numkit_image_ctx *ctx,
         return 1;
     }
     try {
-        auto cb = [fn, user_data](keel::ArrayRef<numkit::Value> args,
-                                  keel::usize nargout,
-                                  keel::MutArrayRef<numkit::Value> outs,
-                                  numkit::CallContext & /*c*/) {
-            numkit::c_abi::invokeHostCallback(fn, user_data, args, nargout, outs);
-        };
-        ctx->ctx.registerFunction(kToolboxNs, name, keel::move(cb));
+        ctx->ctx.registerHostCallback(
+            kToolboxNs,
+            name,
+            &numkit::c_abi::hostCallbackTrampoline<numkit::CallContext>,
+            reinterpret_cast<numkit::OpaqueFnPtr>(fn),
+            user_data);
         return 0;
     } catch (const std::exception &ex) {
         numkit::c_abi::setError(err, 1, ex.what());
