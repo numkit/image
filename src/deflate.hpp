@@ -11,11 +11,11 @@
 
 namespace numkit::image {
 
-using ops::crc32;
-using ops::adler32;
-using ops::inflateRaw;
-using ops::deflateRaw;
-using ops::zlibDecompress;
-using ops::zlibCompress;
+using sys::crc32;
+using sys::adler32;
+using sys::inflateRaw;
+using sys::deflateRaw;
+using sys::zlibDecompress;
+using sys::zlibCompress;
 
 } // namespace numkit::image

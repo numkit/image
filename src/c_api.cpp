@@ -6,14 +6,14 @@
 #include <keel/ref.h>
 #include <numkit/image/c_api.h>
 #include <numkit/image.hpp>
-#include <numkit/ops/rng_context.hpp>
+#include <numkit/sys/rng_context.hpp>
 #include <numkit/sys/lite_context.hpp>
 #include <numkit/value/c_api_bridge.hpp>
 
 #include <exception>
 
 struct numkit_image_ctx_s {
-    numkit::ops::RngContext rng;
+    numkit::sys::RngContext rng;
     numkit::sys::LitePluginContext ctx;
 
     numkit_image_ctx_s() : ctx(&rng)

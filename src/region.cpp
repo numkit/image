@@ -18,7 +18,7 @@
 #include <numkit/image.hpp>
 #include "type_gates.hpp"
 #include "image_internal.hpp"
-#include <numkit/ops/value_factory.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
@@ -164,7 +164,7 @@ bwlabelCore(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         K = kres.value_or(0);
     }
 
-    Value out = ops::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
+    Value out = numkit::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
     return keel::make_tuple(keel::move(out), Value::scalar(keel::as<keel::f64>(K), mr));
 }
 
@@ -186,7 +186,7 @@ bwlabelnCore(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         K = kres.value_or(0);
     }
 
-    Value out = ops::fromBufferDouble(BW.dims(), L.as_ref(), mr);
+    Value out = numkit::fromBufferDouble(BW.dims(), L.as_ref(), mr);
     return keel::make_tuple(keel::move(out), Value::scalar(keel::as<keel::f64>(K), mr));
 }
 
@@ -346,7 +346,7 @@ Value bwboundariesCore(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *
 
     if (Nout) *Nout = K;
     if (Lout) {
-        *Lout = ops::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
+        *Lout = numkit::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
     }
 
     return Value::cellFromGrid(keel::as<keel::usize>(K), 1u, mr, [&](keel::usize k, keel::usize) -> Value {

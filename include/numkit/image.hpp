@@ -29,7 +29,7 @@
 
 namespace numkit {
 class PluginContext;
-namespace ops { class RngContext; }
+namespace sys { class RngContext; }
 } // namespace numkit
 
 namespace numkit::image {
@@ -2151,7 +2151,7 @@ template <keel::usize N> requires (N >= 2u && N <= 3u)
 /// @param rng   Optional RNG context (`nullptr` falls back to a local transient generator).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
 /// @return      Noisy image matching input class.
-[[nodiscard]] NUMKIT_IMAGE_API Value imnoise(const Value &I, const Value &type = Value(), const Value &p1 = Value(), const Value &p2 = Value(), ops::RngContext *rng = nullptr, keel::Allocator *mr = nullptr);
+[[nodiscard]] NUMKIT_IMAGE_API Value imnoise(const Value &I, const Value &type = Value(), const Value &p1 = Value(), const Value &p2 = Value(), sys::RngContext *rng = nullptr, keel::Allocator *mr = nullptr);
 
 /// @brief Local neighbourhood standard deviation filter (`B = stdfilt(I[, nhood])`).
 /// @param I      Input 2-D image.

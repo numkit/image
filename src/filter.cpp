@@ -16,7 +16,7 @@
 #include <keel/tuple.h>
 #include <numkit/image.hpp>
 #include "type_gates.hpp"
-#include <numkit/ops/rng_context.hpp>
+#include <numkit/sys/rng_context.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
@@ -237,7 +237,7 @@ detail::PadMode parsePadMode(const Value &v, keel::f64 &padValue)
     return detail::PadMode::Constant;
 }
 
-Value imnoiseCore(::numkit::ops::RngContext &rng, const Value &I, keel::StringRef mode,
+Value imnoiseCore(::numkit::sys::RngContext &rng, const Value &I, keel::StringRef mode,
                   const Value &p1, const Value &p2, keel::Allocator *mr)
 {
     checkImnoiseArgs(I, mode);
@@ -1259,7 +1259,7 @@ Value imsharpen(const Value &A, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 }
 
 Value imnoise(const Value &I, const Value &type, const Value &p1, const Value &p2,
-              ops::RngContext *rng, keel::Allocator *mr)
+              sys::RngContext *rng, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::String modeStr = keel::String::from("gaussian", scratch.allocator());
@@ -1269,8 +1269,8 @@ Value imnoise(const Value &I, const Value &type, const Value &p1, const Value &p
                         0, 0, "imnoise", "", "numkit:imnoise:mode");
         modeStr = type.toString();
     }
-    ops::RngContext localRng;
-    ops::RngContext &activeRng = rng ? *rng : localRng;
+    sys::RngContext localRng;
+    sys::RngContext &activeRng = rng ? *rng : localRng;
     return imnoiseCore(activeRng, I, modeStr.as_ref(), p1, p2, mr);
 }
 

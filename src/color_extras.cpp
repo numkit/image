@@ -16,8 +16,8 @@
 #include "type_gates.hpp"
 #include "image_internal.hpp"
 
-#include <numkit/ops/rng_context.hpp>
-#include <numkit/ops/value_factory.hpp>
+#include <numkit/sys/rng_context.hpp>
+#include <numkit/value/value_factory.hpp>
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
@@ -147,7 +147,7 @@ cmunique_core_idx0(keel::ArrayRef<keel::usize> idx_in, keel::usize H, keel::usiz
 
     Value Y = to_uint8
         ? Value::fromBuffer(Dims(H, W), idx_out.as_ref(), ValueType::UINT8, mr)
-        : ops::fromIndices0Based(Dims(H, W), idx_out.as_ref(), mr);
+        : numkit::fromIndices0Based(Dims(H, W), idx_out.as_ref(), mr);
 
     Value newmap = Value::matrix(nmap2, 3, ValueType::DOUBLE, mr);
     keel::f64 *np = newmap.doubleDataMut();
@@ -326,7 +326,7 @@ Value shuffle_cmap_default_seed(const Value &cmap, keel::Allocator *mr)
     if (N == 0u) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> uniforms(N, 0.0, scratch.allocator());
-    ops::RngContext::fillRes53Seeded(0u, uniforms.as_mut_ref());
+    sys::RngContext::fillRes53Seeded(0u, uniforms.as_mut_ref());
     stem::image::permute_cmap_by_uniforms(
         cmap.asArrayRef<keel::f64>(), N, uniforms.as_ref(),
         out.asMutArrayRef<keel::f64>(), scratch.allocator());

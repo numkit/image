@@ -5,7 +5,7 @@
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <numkit/image.hpp>
-#include <numkit/ops/rng_context.hpp>
+#include <numkit/sys/rng_context.hpp>
 #include <numkit/sys/lite_context.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
@@ -145,8 +145,8 @@ TEST(ImageCppApiTest, FilteringAndNoiseWithExplicitRng)
     EXPECT_GT(noiseEst.toScalar(), 0.1);
     EXPECT_NEAR(wn.doubleData()[5], 1.0, 1e-12);
 
-    ops::RngContext rng1;
-    ops::RngContext rng2;
+    sys::RngContext rng1;
+    sys::RngContext rng2;
     rng1.seed(12345ULL);
     rng2.seed(12345ULL);
     Value halfImg = Value::matrix(4u, 4u, ValueType::DOUBLE, mr);
