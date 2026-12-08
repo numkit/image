@@ -148,7 +148,7 @@ if(NOT TARGET stem::image)
     FetchContent_Declare(
         stem_image
         GIT_REPOSITORY https://github.com/stemcpp/image.git
-        GIT_TAG        8bdf92766fb6ce11fb0ce37005fba42be0e6a56e
+        GIT_TAG        b4b67383291ef0aee08c3c90bb5a0b6a65aa325e
     )
     FetchContent_MakeAvailable(stem_image)
 endif()
