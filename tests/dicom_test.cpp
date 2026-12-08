@@ -5,7 +5,7 @@
 
 #include "dual_engine_fixture.hpp"
 #include <keel/fs.h>
-#include <numkit/image/io/dicom.hpp>
+#include <numkit/image.hpp>
 #include <numkit/value/error.hpp>
 
 using namespace m_test;

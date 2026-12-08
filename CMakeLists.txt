@@ -148,7 +148,7 @@ if(NOT TARGET stem::image)
     FetchContent_Declare(
         stem_image
         GIT_REPOSITORY https://github.com/stemcpp/image.git
-        GIT_TAG        6b1dd663f6dafa7f7c02127d547f59d59abdf593
+        GIT_TAG        8bdf92766fb6ce11fb0ce37005fba42be0e6a56e
     )
     FetchContent_MakeAvailable(stem_image)
 endif()
@@ -187,60 +187,41 @@ if(NOT TARGET keel::dicom)
     FetchContent_MakeAvailable(keel_dicom)
 endif()
 
-file(GLOB_RECURSE IMAGE_COMPUTE_SOURCES
-    "src/arithmetic/*.cpp"
-    "src/color/*.cpp"
-    "src/contrast/*.cpp"
-    "src/filter/*.cpp"
-    "src/geom/*.cpp"
-    "src/io/*.cpp"
-    "src/morph/*.cpp"
-    "src/object/*.cpp"
-    "src/quality/*.cpp"
-    "src/region/*.cpp"
-    "src/segment/*.cpp"
-    "src/texture/*.cpp"
-    "src/transform/*.cpp"
-    "src/type_convert/*.cpp"
+set(IMAGE_SOURCES
+    src/arithmetic.cpp
+    src/bwpropfilt.cpp
+    src/c_api.cpp
+    src/chromadapt.cpp
+    src/codecs_keel.cpp
+    src/color.cpp
+    src/color_extras.cpp
+    src/contrast.cpp
+    src/demosaic.cpp
+    src/dicom.cpp
+    src/fibermetric.cpp
+    src/filter.cpp
+    src/filter_design.cpp
+    src/filter_neighborhood.cpp
+    src/fir2d.cpp
+    src/geom.cpp
+    src/illum.cpp
+    src/imreducehaze.cpp
+    src/io.cpp
+    src/locallapfilt.cpp
+    src/module.cpp
+    src/morph.cpp
+    src/object.cpp
+    src/quality.cpp
+    src/raw_planar.cpp
+    src/region.cpp
+    src/segment.cpp
+    src/texture.cpp
+    src/transform.cpp
+    src/type_convert.cpp
 )
 
-file(GLOB_RECURSE IMAGE_PLUGIN_SOURCES
-    "src/register/*.cpp"
-    "src/module.cpp"
-    "src/c_api.cpp"
-)
-
-add_library(numkit_image_core STATIC ${IMAGE_COMPUTE_SOURCES})
-add_library(numkit::image_core ALIAS numkit_image_core)
-set_target_properties(numkit_image_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-target_include_directories(numkit_image_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/io
-)
-
-target_link_libraries(numkit_image_core
-    PUBLIC numkit_value numkit_sys numkit_ops numkit_dsp
-    PRIVATE stem::image keel::dicom keel::imagefile
-)
-
-if(NUMKIT_WITH_SIMD)
-    target_compile_definitions(numkit_image_core PUBLIC NUMKIT_WITH_SIMD=1)
-    target_link_libraries(numkit_image_core PRIVATE hwy hwy_contrib)
-endif()
-
-if(MSVC)
-    target_compile_options(numkit_image_core PRIVATE /W4 /MP /bigobj)
-else()
-    target_compile_options(numkit_image_core PRIVATE -Wall -Wextra -fPIC)
-endif()
-
-# Shared plugin module
-add_library(numkit_image SHARED ${IMAGE_PLUGIN_SOURCES})
+# Shared plugin module (single target, no intermediate *_core archive)
+add_library(numkit_image SHARED ${IMAGE_SOURCES})
 add_library(numkit::image ALIAS numkit_image)
 
 target_compile_definitions(numkit_image PRIVATE NUMKIT_PLUGIN_BUILD=1)
@@ -253,7 +234,16 @@ target_include_directories(numkit_image
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(numkit_image PUBLIC numkit_image_core numkit_value_c)
+target_link_libraries(numkit_image
+    PUBLIC numkit_value numkit_sys numkit_ops numkit_dsp numkit_value_c
+    PRIVATE stem::image keel::dicom keel::imagefile
+)
+
+if(NUMKIT_WITH_SIMD)
+    target_compile_definitions(numkit_image PUBLIC NUMKIT_WITH_SIMD=1)
+    target_link_libraries(numkit_image PRIVATE hwy hwy_contrib)
+endif()
+
 if(APPLE)
     set_target_properties(numkit_image PROPERTIES
         BUILD_RPATH "@loader_path;@loader_path/..;@loader_path/../../lib;@loader_path/../../../lib"
@@ -340,7 +330,7 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         ${numkit_ops_SOURCE_DIR}/src/image_io
     )
     target_link_libraries(numkit_image_test PRIVATE
-        numkit_image_core
+        numkit_image
         numkit
         GTest::gtest_main
     )

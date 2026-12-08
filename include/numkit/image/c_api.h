@@ -5,7 +5,7 @@
  * Supports both:
  *   1. Pre-resolved O(1) dispatch (`numkit_image_resolve` + `numkit_image_invoke`)
  *      with zero string hashing on the hot path.
- *   2. Dynamic name/method dispatch (`numkit_image_call`) for MATLAB overloads,
+ *   2. Dynamic name/method dispatch (`numkit_image_call`) for dynamic overloads,
  *      Name-Value pairs, and toolbox object methods.
  */
 #ifndef NUMKIT_IMAGE_C_API_H
@@ -42,7 +42,7 @@ NUMKIT_IMAGE_API numkit_image_ctx *numkit_image_ctx_create(numkit_error *err);
 /* Destroy `image` toolbox context and release its resources. */
 NUMKIT_IMAGE_API void numkit_image_ctx_destroy(numkit_image_ctx *ctx);
 
-/* Seed the `image` context's random number stream (MATLAB `rng(seed)` semantics). */
+/* Seed the `image` context's random number stream (deterministic `rng(seed)` semantics). */
 NUMKIT_IMAGE_API void numkit_image_seed_rng(numkit_image_ctx *ctx, uint64_t seed);
 
 /* Return 1 if function `name` is registered in `image`, 0 otherwise. */
