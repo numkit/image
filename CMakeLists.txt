@@ -113,25 +113,18 @@ if(NOT TARGET numkit_ops)
     endif()
 endif()
 
-# Dependency: numkit/signal
-if(NOT TARGET numkit_signal_core)
-    if(MSVC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../signal/build/Release/numkit_signal_core.lib")
-        add_library(numkit_signal_core STATIC IMPORTED)
-        set_target_properties(numkit_signal_core PROPERTIES
-            IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../signal/build/Release/numkit_signal_core.lib"
-            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../signal/include"
-            INTERFACE_LINK_LIBRARIES "numkit_value;numkit_sys;numkit_ops"
-        )
-    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../signal/CMakeLists.txt")
-        message(STATUS "Using local numkit/signal from ${CMAKE_CURRENT_SOURCE_DIR}/../signal")
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../signal" _deps/numkit_signal)
+# Dependency: numkit/dsp
+if(NOT TARGET numkit_dsp)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../dsp/CMakeLists.txt")
+        message(STATUS "Using local numkit/dsp from ${CMAKE_CURRENT_SOURCE_DIR}/../dsp")
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../dsp" _deps/numkit_dsp)
     else()
         FetchContent_Declare(
-            numkit_signal
-            GIT_REPOSITORY https://github.com/numkit/signal.git
+            numkit_dsp
+            GIT_REPOSITORY https://github.com/numkit/dsp.git
             GIT_TAG main
         )
-        FetchContent_MakeAvailable(numkit_signal)
+        FetchContent_MakeAvailable(numkit_dsp)
     endif()
 endif()
 
@@ -231,7 +224,7 @@ target_include_directories(numkit_image_core
 )
 
 target_link_libraries(numkit_image_core
-    PUBLIC numkit_value numkit_sys numkit_ops numkit_signal_core
+    PUBLIC numkit_value numkit_sys numkit_ops numkit_dsp
     PRIVATE stem::image keel::dicom keel::imagefile
 )
 
