@@ -28,6 +28,8 @@
 #include <keel/string.h>
 #include <keel/vmath.h>
 
+#include <numkit/ops/coercions.hpp>
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>   // mtypeName (got-clauses)
@@ -161,12 +163,7 @@ inline void requireRealKernelImage(const Value &v, keel::StringRef fn,
 inline void requireNonemptyImage(const Value &v, keel::StringRef fn,
                                  keel::StringRef argName, keel::i32 argNum)
 {
-    if (v.numel() > 0)
-        return;
-    throw Error(keel::format("{}: input {} ({}) must be nonempty.",
-                             fn, argNum, argName),
-                0, 0, fn, "",
-                keel::format("numkit:{}:expectedNonempty", fn));
+    argcheck::requireNonempty(v, fn, argName, argNum, "expectedNonempty");
 }
 
 /// @brief Real-valued check for DOUBLE-only auxiliary args (seeds,
@@ -235,16 +232,7 @@ inline void requireUint32Packed(const Value &v, keel::StringRef fn)
 inline Value coerceToDoubleImage(const Value &v,
                                  keel::Allocator *mr = nullptr)
 {
-    const ValueType t = v.type();
-    if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
-        return v;
-    if (t == ValueType::SINGLE || t == ValueType::LOGICAL
-        || t == ValueType::CHAR || isIntegerType(t)) {
-        Value out = Value::forDimsUninit(v.dims(), ValueType::DOUBLE, mr);
-        v.copyAsDouble(out.doubleDataMut());
-        return out;
-    }
-    return v;
+    return ops::widenToFloat64(v, mr);
 }
 
 /// @brief Binarise any real image to logical (nonzero → true) — the
@@ -329,8 +317,8 @@ inline void classFromUnitScaleClamp(ValueType t, keel::f64 &scale, keel::f64 &bi
     }
     scale = 1.0;
     bias = 0.0;
-    loOut = -keel::Limits<keel::f64>::infinity();
-    hiOut = keel::Limits<keel::f64>::infinity();
+    loOut = -keel::kInf;
+    hiOut = keel::kInf;
 }
 
 /// @} group_image
