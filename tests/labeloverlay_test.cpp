@@ -6,7 +6,7 @@
 //
 // Default ColorAssignment is 'auto' which → 'shuffle' for the default
 // 'jet' colormap. The shuffle uses rng('default') (MT19937 seed 0,
-// state[0]=5489). The C++ side uses nk's MatlabMT19937 +
+// state[0]=5489). The C++ side uses keel::random::Mt19937 +
 // stable-sort-of-rand to be bit-identical with MATLAB's randperm.
 
 #include <numkit/core/standard_engine.hpp>
