@@ -50,7 +50,9 @@ void checkImmseArgs(const Value &A, const Value &B) {
     internal::requireImageClassAllowComplex(B, "immse", "B", 2,
                                             internal::ImgClasses::FloatInt);
     const auto eff = [](const Value &v) {
-        return v.type() == ValueType::COMPLEX ? ValueType::DOUBLE : v.type();
+        if (v.type() == ValueType::COMPLEX) return ValueType::DOUBLE;
+        if (v.type() == ValueType::COMPLEX_SINGLE) return ValueType::SINGLE;
+        return v.type();
     };
     if (eff(A) != eff(B)) {
         throw Error(keel::format("immse: A and B must have the same class (got {} and {}).",

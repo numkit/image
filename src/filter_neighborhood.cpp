@@ -1097,8 +1097,8 @@ Value im2col(const Value &A, const Value &blockSz, const Value &modeArg,
 
     if (outH == 0u || outW == 0u)
         return Value::matrix(outH, 0u, ValueType::DOUBLE, mr);
-    if (T != ValueType::COMPLEX && T != ValueType::DOUBLE && T != ValueType::SINGLE &&
-        T != ValueType::LOGICAL && !internal::isStdImageIntClass(T))
+    if (T != ValueType::COMPLEX && T != ValueType::COMPLEX_SINGLE && T != ValueType::DOUBLE &&
+        T != ValueType::SINGLE && T != ValueType::LOGICAL && !internal::isStdImageIntClass(T))
         throw Error("im2col: unsupported class", 0, 0, "im2col", "", "numkit:im2col:badtype");
 
     return Value::transformByElemWidthToDims(A, Dims(outH, outW), mr, [&](auto src, auto dst) {

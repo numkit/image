@@ -370,9 +370,10 @@ Value fftconv2Compute(const Value &A, const Value &B, keel::StringRef shape, kee
 
     Value FY = Value::matrix(Hp, Wp, ValueType::COMPLEX, mr);
     const keel::usize Np = Hp * Wp;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
     stem::image::mul_c64(
-        keel::ArrayRef<keel::c64>(FA.complexData(), Np),
-        keel::ArrayRef<keel::c64>(FB.complexData(), Np),
+        FA.viewComplex(scratch),
+        FB.viewComplex(scratch),
         keel::MutArrayRef<keel::c64>(FY.complexDataMut(), Np));
 
     Value Yfull = dsp::ifft2(FY, Value(), Value(), Value(), mr);

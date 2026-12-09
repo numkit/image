@@ -99,7 +99,8 @@ void checkImapplymatrixArgs(const Value &M, const Value &x, ValueType output_cla
         throw Error("imapplymatrix: matrix columns must match the third dimension of X",
                     0, 0, "imapplymatrix", "", "numkit:imapplymatrix:size");
     if (!isFloatType(output_class) && !internal::isStdImageIntClass(output_class) &&
-        !((M.isComplex() || x.isComplex()) && output_class == ValueType::COMPLEX))
+        !((M.isComplex() || x.isComplex())
+          && (output_class == ValueType::COMPLEX || output_class == ValueType::COMPLEX_SINGLE)))
         throw Error("imapplymatrix: unsupported output class",
                     0, 0, "imapplymatrix", "", "numkit:imapplymatrix:badtype");
 }

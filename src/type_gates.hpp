@@ -110,7 +110,7 @@ inline void requireImageClass(const Value &v, keel::StringRef fn,
                               keel::u32 mask)
 {
     const ValueType t = v.type();
-    if (t == ValueType::COMPLEX) {
+    if (v.isComplex()) {
         throw Error(keel::format("{}: input {} ({}) must be real — "
                                  "complex images are rejected here (got a {} complex array).",
                                  fn, argNum, argName, v.shapeString()),
@@ -135,7 +135,7 @@ inline void requireImageClassAllowComplex(const Value &v, keel::StringRef fn,
                                           keel::StringRef argName, keel::i32 argNum,
                                           keel::u32 mask)
 {
-    if (v.type() == ValueType::COMPLEX)
+    if (v.isComplex())
         return;
     requireImageClass(v, fn, argName, argNum, mask);
 }
@@ -147,7 +147,7 @@ inline void requireImageClassAllowComplex(const Value &v, keel::StringRef fn,
 inline void requireRealKernelImage(const Value &v, keel::StringRef fn,
                                    keel::StringRef argName, keel::i32 argNum)
 {
-    if (v.type() != ValueType::COMPLEX)
+    if (!v.isComplex())
         return;
     throw Error(keel::format("{}: input {} ({}) is complex — complex "
                              "kernels are not supported yet; the reference "
@@ -171,7 +171,7 @@ inline void requireNonemptyImage(const Value &v, keel::StringRef fn,
 inline void requireRealDoubleArg(const Value &v, keel::StringRef fn,
                                  keel::StringRef argName, keel::i32 argNum)
 {
-    if (v.type() == ValueType::COMPLEX)
+    if (v.isComplex())
         throw Error(keel::format("{}: input {} ({}) must be real.",
                                  fn, argNum, argName),
                     0, 0, fn, "",
