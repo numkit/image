@@ -6,7 +6,7 @@
 // rgbwide2ycbcr → ycbcr2rgbwide recovers every input pixel exactly
 // (uint16 quantisation may introduce ±1 ulp at the very edges).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 #include <cmath>

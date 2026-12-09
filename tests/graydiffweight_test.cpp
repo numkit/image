@@ -4,7 +4,7 @@
 // R2025b verified bit-equal (1e-9) on a 3×3 toy image across all
 // four MATLAB signatures and both name-value options.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

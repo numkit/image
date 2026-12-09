@@ -3,7 +3,7 @@
 // Regression guard for raw2planar / planar2raw — Bayer CFA mosaic
 // ↔ 4-plane sensor-element deinterleave.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

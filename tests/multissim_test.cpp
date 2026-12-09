@@ -8,7 +8,7 @@
 // Differences from MATLAB are ~1e-7 (single-vs-double precision in
 // the imfilter accumulation; the algorithm itself is bit-equivalent).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

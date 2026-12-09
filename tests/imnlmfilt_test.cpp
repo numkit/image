@@ -4,7 +4,7 @@
 // (Buades-Coll-Morel 2005). MATLAB R2025b parity at 1e-4
 // (boundary positions; centre matches at 1e-9).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

@@ -6,7 +6,7 @@
 // representable; we asserted MATLAB outputs via direct probing and
 // the inspected MATLAB toolbox source.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 #include <cmath>

@@ -15,9 +15,9 @@
 // (24 verified, 2 deferred — bwconncomp struct field access + deltaE
 // output dims).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <numkit/value/error.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

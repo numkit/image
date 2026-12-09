@@ -5,7 +5,7 @@
 // (slight accumulated FP error from the imfilter pad-then-same
 // workaround for MATLAB's `full + replicate` behaviour).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

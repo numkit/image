@@ -5,7 +5,7 @@
 // column-major component-numbering convention that bwconncomp must
 // follow for parity (this cycle's fix to label_components).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

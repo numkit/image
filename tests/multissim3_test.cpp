@@ -4,7 +4,7 @@
 // (Wang/Simoncelli/Bovik 2003, 3-D extension). References from
 // MATLAB R2025b on a deterministic gradient volume.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

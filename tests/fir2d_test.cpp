@@ -8,7 +8,7 @@
 // signatures and the parts of the output that are stable
 // (output class, shape, sum-of-coefficients, McClellan default).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

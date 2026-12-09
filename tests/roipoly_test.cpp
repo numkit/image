@@ -4,7 +4,7 @@
 // Reference values from MATLAB R2025b, bit-exact across all 4
 // non-interactive signatures and the multi-output variants.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

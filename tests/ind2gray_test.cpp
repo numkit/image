@@ -12,7 +12,7 @@
 //   * past-end integer index (LUT padded with last value),
 //   * out-of-range double index (clamped to [1, M]).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

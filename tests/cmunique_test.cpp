@@ -4,7 +4,7 @@
 // entries. Reference values verified bit-equal MATLAB R2025b on four
 // signatures: (X, MAP) double X, (X, MAP) uint8 X, (RGB), (I).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

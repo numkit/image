@@ -3,7 +3,7 @@
 // Regression guard for houghlines — line-segment extraction from
 // Hough-transform peaks. Bit-exact MATLAB R2025b (tol = 0).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

@@ -11,8 +11,8 @@
 // All flagged "no major gap detected". Bit-identical MATLAB R2025b
 // (12 verified, 1 deferred — imoverlay arg validation differs).
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

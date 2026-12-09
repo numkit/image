@@ -5,7 +5,7 @@
 // (accumulated floating-point drift through the
 // log2/mat2gray/rgb2lab/adapthisteq/imadjust/lab2rgb pipeline).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

@@ -3,7 +3,7 @@
 // Regression guard for imfuse — composite two images for visual
 // comparison. Reference values from MATLAB R2025b, bit-exact (tol=0).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

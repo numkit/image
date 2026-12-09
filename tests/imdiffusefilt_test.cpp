@@ -3,7 +3,7 @@
 // Regression guard for imdiffusefilt — Perona-Malik anisotropic
 // diffusion. Bit-equal MATLAB R2025b at 1e-9 tolerance.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

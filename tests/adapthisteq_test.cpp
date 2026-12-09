@@ -8,8 +8,8 @@
 // tests below are pinned to MATLAB R2025b with a ±2 tolerance; the property
 // tests at the end give a MATLAB-independent correctness check.
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 class AdaptHistEqTest : public ::testing::Test

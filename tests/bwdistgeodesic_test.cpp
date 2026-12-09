@@ -4,7 +4,7 @@
 // transform via Dijkstra with chamfer edge weights. Bit-equal
 // MATLAB R2025b (SINGLE precision, 1e-6 tolerance).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <keel/math.h>
 #include <gtest/gtest.h>
 #include <cmath>

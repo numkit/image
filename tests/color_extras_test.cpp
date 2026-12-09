@@ -3,7 +3,7 @@
 // Regression guard for cycle 3 image color extras: rgb2lightness +
 // rgb2ind (fixed-palette nodither form).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

@@ -5,7 +5,7 @@
 // the same machine-precision Laplacian fix-point as MATLAB's
 // sparse-direct (UMFPACK) approach.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

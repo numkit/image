@@ -4,7 +4,7 @@
 // across PNG, JPEG, BMP, TGA, PNM, and TIFF.
 
 #include <gtest/gtest.h>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/value.hpp>
 

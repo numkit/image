@@ -4,7 +4,7 @@
 // mask. Reference values from MATLAB R2025b, bit-exact via the
 // reverse-engineered half-open ray-cast rule.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

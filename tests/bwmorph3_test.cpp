@@ -3,7 +3,7 @@
 // Regression guard for image/bwmorph3 — 3-D binary morphology.
 // Fingerprints from MATLAB R2025b (clean-room port of bwmorph3Algorithm).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

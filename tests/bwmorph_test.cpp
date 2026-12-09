@@ -8,8 +8,8 @@
 // 20x20 rng(0) matrix); the property test at the end verifies the
 // defining invariants of the operations MATLAB-independently.
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 class BwmorphTest : public ::testing::Test

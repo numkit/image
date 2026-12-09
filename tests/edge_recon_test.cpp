@@ -17,8 +17,8 @@
 //     (MATLAB-compatible), so 'Canny' no longer silently fell through to
 //     the default Sobel branch.
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

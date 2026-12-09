@@ -6,7 +6,7 @@
 // Notable: we deliberately replicate MATLAB's filtRadius(1)-norm bug
 // for hy on anisotropic σ (the W5 case) per the "MATLAB wins" rule.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

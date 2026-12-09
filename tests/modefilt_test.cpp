@@ -2,7 +2,7 @@
 //
 // Regression guard for image/modefilt. Fingerprints from MATLAB R2025b.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 class ModefiltTest : public ::testing::Test

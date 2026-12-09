@@ -7,7 +7,7 @@
 // entry — the tests pin the per-entry asymmetries encoded in the shared
 // class gates in src/type_gates.hpp.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <numkit/core/engine.hpp>
 #include <numkit/value/error.hpp>
 #include <gtest/gtest.h>

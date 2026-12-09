@@ -3,7 +3,7 @@
 // Regression guard for image/integralBoxFilter.
 // Fingerprints from MATLAB R2025b on magic(8) integral image.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 class IntegralBoxFilterTest : public ::testing::Test

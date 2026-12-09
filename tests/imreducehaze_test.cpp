@@ -9,7 +9,7 @@
 // boundaries than MATLAB and (b) nk's imguidedfilter doesn't
 // expose the Fast-Guided-Filter subsample optimization.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

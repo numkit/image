@@ -3,8 +3,8 @@
 // One DISABLED_ test per OPEN bug in bugs/image/*.md. Disabled until fixed;
 // remove `DISABLED_` to turn into a live regression guard. MATLAB R2025b.
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

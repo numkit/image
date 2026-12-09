@@ -4,7 +4,7 @@
 // frequency domain. Bit-equal MATLAB R2025b at 1e-8 (DOUBLE) /
 // 1e-6 (SINGLE).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

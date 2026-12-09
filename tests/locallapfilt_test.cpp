@@ -8,7 +8,7 @@
 // match within a few uint8 units, which is well below the visual-
 // difference threshold for tone-mapped images).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 #include <cmath>

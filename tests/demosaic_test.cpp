@@ -2,7 +2,7 @@
 //
 // Regression guard for demosaic — MHC 2004 Bayer demosaicing.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

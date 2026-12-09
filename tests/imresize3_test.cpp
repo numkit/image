@@ -3,7 +3,7 @@
 // Regression guard for imresize3 — 3-D volumetric resampling with
 // MATLAB-aligned kernel and boundary convention.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

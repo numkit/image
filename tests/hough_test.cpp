@@ -3,7 +3,7 @@
 // Regression guard for hough + houghpeaks — Standard Hough Transform
 // for line detection. Bit-exact MATLAB R2025b (tol = 0).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

@@ -5,7 +5,7 @@
 // from MATLAB R2025b (Sobel uses the [1,3,3,1]-weighted 3x3x3 kernel,
 // not naive [1,2,1] extension).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

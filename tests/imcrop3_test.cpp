@@ -3,7 +3,7 @@
 // Regression guard for imcrop3 — 3-D / 4-D volume cropping.
 // Reference values from MATLAB R2025b, bit-equal on all probed cases.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

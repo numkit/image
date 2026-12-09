@@ -4,7 +4,7 @@
 // Reference values verified bit-equal MATLAB R2025b on magic(5) for
 // sliding mode and on magic(6) for distinct mode.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

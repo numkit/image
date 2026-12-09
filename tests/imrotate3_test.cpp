@@ -3,7 +3,7 @@
 // Regression guard for imrotate3 — 3-D volumetric rotation around
 // an arbitrary axis via the Rodrigues formula.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

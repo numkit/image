@@ -4,7 +4,7 @@
 // Fixtures are written by MATLAB R2025b imwrite (uncompressed baseline)
 // and live in fixtures/.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <keel/fs.h>
 #include <gtest/gtest.h>
 #include <string>

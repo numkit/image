@@ -17,7 +17,7 @@
 // text fails the test loudly. The image is then read back through an
 // explicit `mem:` scheme.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <keel/exception.h>
 #include <numkit/sys/vfs.hpp>
 #include <gtest/gtest.h>

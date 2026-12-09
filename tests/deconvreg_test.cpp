@@ -4,7 +4,7 @@
 // deconvolution. Reference values from MATLAB R2025b, bit-equal at
 // the deterministic (no-noise) test case.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

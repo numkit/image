@@ -9,7 +9,7 @@
 // state[0]=5489). The C++ side uses keel::random::Mt19937 +
 // stable-sort-of-rand to be bit-identical with MATLAB's randperm.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

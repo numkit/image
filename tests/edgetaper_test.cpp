@@ -4,7 +4,7 @@
 // R2025b verified bit-equal on the 8×8 reshape(1:64) test image
 // with a 3×3 Gaussian (sigma=1) PSF.
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

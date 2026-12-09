@@ -11,8 +11,8 @@
 // 10 verified bit-identical MATLAB R2025b; 2 deferred (bwarea pixel-count
 // vs MATLAB pattern-weighted; col2im arg-shape validation differs).
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;

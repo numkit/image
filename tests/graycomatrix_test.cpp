@@ -4,8 +4,8 @@
 // classical CLCM-based texture-analysis toolchain; fingerprints
 // captured from MATLAB R2025b on the rotational 4x4 demo image.
 
-#include <numkit/core/standard_engine.hpp>
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 class GraycomatrixTest : public ::testing::Test

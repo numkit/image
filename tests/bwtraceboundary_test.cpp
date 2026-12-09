@@ -3,7 +3,7 @@
 // Regression guard for bwtraceboundary — Moore-Neighbor boundary
 // tracing. Bit-exact MATLAB R2025b (tol = 0).
 
-#include <numkit/core/standard_engine.hpp>
+#include <numkit/bundle/standard_engine.hpp>
 #include <gtest/gtest.h>
 
 using namespace numkit;
