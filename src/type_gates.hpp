@@ -28,7 +28,7 @@
 #include <keel/string.h>
 #include <keel/vmath.h>
 
-#include <numkit/sys/coercions.hpp>
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
@@ -232,7 +232,7 @@ inline void requireUint32Packed(const Value &v, keel::StringRef fn)
 inline Value coerceToDoubleImage(const Value &v,
                                  keel::Allocator *mr = nullptr)
 {
-    return sys::widenToFloat64(v, mr);
+    return numkit::widenToFloat64(v, mr);
 }
 
 /// @brief Binarise any real image to logical (nonzero → true) — the

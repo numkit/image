@@ -121,6 +121,30 @@ if(NOT TARGET stem::image)
     FetchContent_MakeAvailable(stem_image)
 endif()
 
+# Dependency: keel::compress (zero-STL Deflate/ZLIB/CRC32/Adler32)
+if(NOT TARGET keel::compress)
+    find_package(keel_compress QUIET CONFIG)
+    if(TARGET keel::keel_compress AND NOT TARGET keel::compress)
+        add_library(keel::compress ALIAS keel::keel_compress)
+    endif()
+endif()
+if(NOT TARGET keel::compress)
+    set(KEEL_COMPRESS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_COMPRESS)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/compress/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_KEEL_COMPRESS "${CMAKE_CURRENT_SOURCE_DIR}/../../../keelcpp/compress" CACHE PATH "Local KEEL_COMPRESS checkout")
+        elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/compress/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_KEEL_COMPRESS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/compress" CACHE PATH "Local KEEL_COMPRESS checkout")
+        endif()
+    endif()
+    FetchContent_Declare(
+        keel_compress
+        GIT_REPOSITORY https://github.com/keelcpp/compress.git
+        GIT_TAG        main
+    )
+    FetchContent_MakeAvailable(keel_compress)
+endif()
+
 # Dependency: keel::dicom (zero-STL DICOM / DICONDE codec)
 if(NOT TARGET keel::dicom)
     find_package(keel_dicom QUIET CONFIG)
@@ -204,7 +228,7 @@ target_include_directories(numkit_image
 
 target_link_libraries(numkit_image
     PUBLIC numkit_value numkit_sys numkit_dsp numkit_value_c
-    PRIVATE stem::image keel::dicom keel::imagefile
+    PRIVATE stem::image keel::dicom keel::imagefile keel::compress
 )
 
 if(NUMKIT_WITH_SIMD)
@@ -298,6 +322,7 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(numkit_image_test PRIVATE
         numkit_image
         numkit
+        keel::compress
         GTest::gtest_main
     )
     add_dependencies(numkit_image_test numkit_image)
