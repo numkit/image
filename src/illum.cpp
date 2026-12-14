@@ -95,7 +95,8 @@ Value illumwhite_compute(const Value &A, keel::f64 P, const Value &mask,
         throw Error("illumwhite: no pixels selected by Mask",
                     0, 0, "illumwhite", "", "numkit:illumwhite:emptyMask");
 
-    const auto av = A.viewDouble(scratch);
+    const Value aD = (A.type() == ValueType::DOUBLE) ? A : detail::im2double(A, scratch.allocator());
+    const auto av = aD.viewDouble(scratch);
     const auto res = stem::image::illumwhite_planar(
         av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
         maskFlat.as_ref(), P, scratch.allocator());
@@ -142,7 +143,8 @@ Value illumgray_compute(const Value &A, keel::ArrayRef<keel::f64> P,
         throw Error("illumgray: percentiles trim all pixels",
                     0, 0, "illumgray", "", "numkit:illumgray:emptyTrim");
 
-    const auto av = A.viewDouble(scratch);
+    const Value aD = (A.type() == ValueType::DOUBLE) ? A : detail::im2double(A, scratch.allocator());
+    const auto av = aD.viewDouble(scratch);
     const auto res = stem::image::illumgray_planar(
         av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
         maskFlat.as_ref(), p_lo, p_hi, norm_exp, scratch.allocator());
@@ -168,9 +170,22 @@ Value illumpca_compute(const Value &A, keel::f64 P, const Value &mask,
         throw Error("illumpca: no pixels selected by Mask",
                     0, 0, "illumpca", "", "numkit:illumpca:emptyMask");
 
-    const auto av = A.viewDouble(scratch);
-    const auto res = stem::image::illumpca_planar(
-        av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
+    if (A.type() == ValueType::DOUBLE) {
+        const auto av = A.viewDouble(scratch);
+        const auto res = stem::image::illumpca_planar(
+            av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
+            maskFlat.as_ref(), P, scratch.allocator());
+        if (!res.is_ok())
+            throw Error("illumpca: image contains Inf or NaN",
+                        0, 0, "illumpca", "", "numkit:illumpca:nonfinite");
+        return make_row3(*res, mr);
+    }
+    const Value aS = detail::im2single(A, scratch.allocator());
+    const keel::f32 *sp = aS.singleData();
+    const auto res = stem::image::illumpca_planar_f32(
+        keel::ArrayRef<keel::f32>(sp, npix),
+        keel::ArrayRef<keel::f32>(sp + npix, npix),
+        keel::ArrayRef<keel::f32>(sp + 2u * npix, npix),
         maskFlat.as_ref(), P, scratch.allocator());
     if (!res.is_ok())
         throw Error("illumpca: image contains Inf or NaN",
@@ -231,10 +246,10 @@ Value imcolordiff_compute(const Value &I1, const Value &I2,
     keel::Array<keel::f64> diff(N, 0.0, scratch.allocator());
     const auto std_enum = is_2000 ? stem::image::ColorDiffStandard::Ciede2000
                                   : stem::image::ColorDiffStandard::Cie94;
-    (void)stem::image::colordiff_lab_planar(
+    keel::discard(stem::image::colordiff_lab_planar(
         av.slice(0u, N), av.slice(N, N), av.slice(2u * N, N),
         bv.slice(0u, N), bv.slice(N, N), bv.slice(2u * N, N),
-        std_enum, kL, kC, kH, K1, K2, diff.as_mut_ref());
+        std_enum, kL, kC, kH, K1, K2, diff.as_mut_ref()));
 
     return Value::fromBuffer(Dims{out_h, out_w}, diff.as_ref(),
                              to_double ? ValueType::DOUBLE : ValueType::SINGLE, mr);

@@ -74,22 +74,18 @@ TEST_F(ColorExtrasTest, RgbIndUint16ForLargePalette)
     EXPECT_EQ(evalString("class(X)"), "uint16");
 }
 
-TEST_F(ColorExtrasTest, RgbIndQFormThrowsKnownGap)
+TEST_F(ColorExtrasTest, RgbIndQFormQuantizesToPalette)
 {
-    bool threw = false;
-    try {
-        eval("[X, cm] = rgb2ind(rand(2,2,3), 8);");
-    } catch (...) { threw = true; }
-    EXPECT_TRUE(threw);
+    eval("[X, cm] = rgb2ind(rand(4,4,3), 8);");
+    EXPECT_DOUBLE_EQ(evalScalar("isa(X, 'uint8')"), 1.0);
+    EXPECT_DOUBLE_EQ(evalScalar("size(cm, 2) == 3 && size(cm, 1) <= 8"), 1.0);
 }
 
-TEST_F(ColorExtrasTest, RgbIndDitherThrowsKnownGap)
+TEST_F(ColorExtrasTest, RgbIndDitherMapsWithPalette)
 {
-    bool threw = false;
-    try {
-        eval("[X, cm] = rgb2ind(rand(2,2,3), [0 0 0; 1 1 1], 'dither');");
-    } catch (...) { threw = true; }
-    EXPECT_TRUE(threw);
+    eval("[X, cm] = rgb2ind(rand(4,4,3), [0 0 0; 1 1 1], 'dither');");
+    EXPECT_DOUBLE_EQ(evalScalar("isa(X, 'uint8') && all(X(:) == 0 | X(:) == 1)"), 1.0);
+    EXPECT_DOUBLE_EQ(evalScalar("size(cm, 1)"), 2.0);
 }
 
 TEST_F(ColorExtrasTest, RgbIndRejectsNon3DInput)

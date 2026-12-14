@@ -64,11 +64,14 @@ stem::image::ResizeKernel parseResize2Kernel(keel::StringRef m)
         return stem::image::ResizeKernel::Box;
     if (m.is_one_of_ignore_ascii_case({"bilinear", "linear", "triangle"}))
         return stem::image::ResizeKernel::Triangle;
+    if (m.is_one_of_ignore_ascii_case({"bicubic", "cubic"}))
+        return stem::image::ResizeKernel::Cubic;
     if (m.equals_ignore_ascii_case("lanczos2"))
         return stem::image::ResizeKernel::Lanczos2;
     if (m.equals_ignore_ascii_case("lanczos3"))
         return stem::image::ResizeKernel::Lanczos3;
-    return stem::image::ResizeKernel::Cubic;
+    throw Error(keel::format("imresize: unknown interpolation method '{}'", m),
+                0, 0, "imresize", "", "numkit:imresize:method");
 }
 
 stem::image::ResizeKernel parseResize3Kernel(keel::StringRef m)
@@ -159,63 +162,63 @@ Value imresize(const Value &A, keel::usize outH, keel::usize outW, keel::StringR
     opts.scale_x = keel::as<keel::f64>(outW) / keel::as<keel::f64>(s.W);
     opts.kernel = parseResize2Kernel(method);
     opts.antialias = true;
-    (void)stem::image::resize_2d(
+    opts.quantize_intermediate = tryIntTypeRange(t, opts.quantize_min, opts.quantize_max);
+    keel::discard(stem::image::resize_2d(
         keel::VolRef<keel::f64>(A.viewDouble(scratch), s.H, s.W, s.C), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C),
-        scratch.allocator());
-    return Value::fromBuffer(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
+        scratch.allocator()));
+    return fromDoubleBufferWideClass(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
 }
 
 } // namespace detail
 
 namespace {
 
-Value imresizeScaleCore(const Value &A, keel::f64 scale, keel::StringRef method, keel::Allocator *mr)
+Value imresizeCore(const Value &A, keel::usize outH, keel::usize outW, keel::f64 scaleY,
+                   keel::f64 scaleX, keel::StringRef method, bool antialias,
+                   bool quantizeInt, keel::Allocator *mr)
 {
     if (A.isEmpty())
         throw Error("imresize: input image A must be nonempty",
                     0, 0, "imresize", "", "numkit:imresize:emptyInput");
     const Shape s = geomImageShape(A);
-    checkImresizeScale(scale);
-    if (!keel::is_finite(scale))
-        throw Error("imresize: scale must be finite and positive",
-                    0, 0, "imresize", "", "numkit:imresize:scale");
-    const keel::usize outH = keel::as<keel::usize>(keel::round(scale * keel::as<keel::f64>(s.H)));
-    const keel::usize outW = keel::as<keel::usize>(keel::round(scale * keel::as<keel::f64>(s.W)));
     const ValueType t = A.type();
     if (outH == 0 || outW == 0) return makeOut(outH, outW, s.C, t, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> out_buf(outH * outW * s.C, 0.0, scratch.allocator());
     stem::image::Resize2DOptions opts{};
-    opts.scale_y = scale;
-    opts.scale_x = scale;
+    opts.scale_y = scaleY;
+    opts.scale_x = scaleX;
     opts.kernel = parseResize2Kernel(method);
-    opts.antialias = true;
-    (void)stem::image::resize_2d(
+    opts.antialias = antialias;
+    if (quantizeInt) {
+        opts.quantize_intermediate = tryIntTypeRange(t, opts.quantize_min, opts.quantize_max);
+    }
+    keel::discard(stem::image::resize_2d(
         keel::VolRef<keel::f64>(A.viewDouble(scratch), s.H, s.W, s.C), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C),
-        scratch.allocator());
-    return Value::fromBuffer(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
+        scratch.allocator()));
+    return detail::fromDoubleBufferWideClass(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
 }
 
-Value imcropCore(const Value &A, keel::f64 xmin, keel::f64 ymin, keel::f64 width, keel::f64 height, keel::Allocator *mr)
+Value imcropWindow(const Value &A, keel::f64 x1, keel::f64 x2, keel::f64 y1, keel::f64 y2,
+                   keel::Allocator *mr)
 {
     const Shape s = geomImageShape(A);
     const ValueType t = A.type();
-    keel::i32 x0 = keel::max(keel::as<keel::i32>(keel::round(xmin)) - 1, 0);
-    keel::i32 y0 = keel::max(keel::as<keel::i32>(keel::round(ymin)) - 1, 0);
-    keel::i32 w  = keel::max(keel::as<keel::i32>(keel::round(width))  + 1, 1);
-    keel::i32 h  = keel::max(keel::as<keel::i32>(keel::round(height)) + 1, 1);
-    if (x0 + w > keel::as<keel::i32>(s.W)) w = keel::as<keel::i32>(s.W) - x0;
-    if (y0 + h > keel::as<keel::i32>(s.H)) h = keel::as<keel::i32>(s.H) - y0;
-    if (w <= 0 || h <= 0)
-        return makeOut(0, 0, s.C, t, mr);
+    if (s.H == 0u || s.W == 0u) return makeOut(0u, 0u, s.C, t, mr);
 
-    const keel::usize hu = keel::as<keel::usize>(h);
-    const keel::usize wu = keel::as<keel::usize>(w);
-    const keel::usize y0u = keel::as<keel::usize>(y0);
-    const keel::usize x0u = keel::as<keel::usize>(x0);
+    const keel::i64 c1 = keel::max<keel::i64>(keel::round_i64(keel::min(x1, x2)), 1);
+    const keel::i64 c2 = keel::min<keel::i64>(keel::round_i64(keel::max(x1, x2)), keel::as<keel::i64>(s.W));
+    const keel::i64 r1 = keel::max<keel::i64>(keel::round_i64(keel::min(y1, y2)), 1);
+    const keel::i64 r2 = keel::min<keel::i64>(keel::round_i64(keel::max(y1, y2)), keel::as<keel::i64>(s.H));
+    if (c1 > c2 || r1 > r2) return makeOut(0u, 0u, s.C, t, mr);
+
+    const keel::usize hu = keel::as<keel::usize>(r2 - r1 + 1);
+    const keel::usize wu = keel::as<keel::usize>(c2 - c1 + 1);
+    const keel::usize y0u = keel::as<keel::usize>(r1 - 1);
+    const keel::usize x0u = keel::as<keel::usize>(c1 - 1);
     return Value::transformByElemWidthToDims(
         A, outDimsFor(hu, wu, s.C), mr, [&](auto src, auto dst) {
             stem::image::crop_4d(src, s.H, s.W, s.C, 1u, y0u, x0u, 0u, hu, wu, s.C, dst);
@@ -275,20 +278,28 @@ Value imcrop3Core(const Value &V, const Value &cuboid, keel::Allocator *mr)
     });
 }
 
-stem::image::RotateInterp parseRotateInterp(keel::StringRef m)
+stem::image::RotateInterp parseRotateInterp(keel::StringRef m, const char *fn = "imrotate",
+                                             const char *errId = "numkit:imrotate:method")
 {
     if (methodIsNearest(m)) return stem::image::RotateInterp::Nearest;
-    if (m.is_one_of_ignore_ascii_case({"bicubic", "cubic"}))
+    if (m.is_one_of_ignore_ascii_case({"bilinear", "linear", "bil"}))
+        return stem::image::RotateInterp::Bilinear;
+    if (m.is_one_of_ignore_ascii_case({"bicubic", "cubic", "bic"}))
         return stem::image::RotateInterp::Bicubic;
-    return stem::image::RotateInterp::Bilinear;
+    throw Error(keel::format("{}: unknown interpolation method '{}'", fn, m),
+                0, 0, fn, "", errId);
 }
 
 Value imrotateCore(const Value &A, keel::f64 angle, keel::StringRef method, keel::StringRef bbox, keel::Allocator *mr)
 {
     const Shape s = geomImageShape(A);
     const ValueType t = A.type();
-    const auto interp = parseRotateInterp(method);
-    const bool isCrop = bbox.equals_ignore_ascii_case("crop");
+    const auto interp = parseRotateInterp(method, "imrotate", "numkit:imrotate:method");
+    bool isCrop = false;
+    if (bbox.equals_ignore_ascii_case("crop")) isCrop = true;
+    else if (!bbox.equals_ignore_ascii_case("loose"))
+        throw Error(keel::format("imrotate: unknown bounding box option '{}'", bbox),
+                    0, 0, "imrotate", "", "numkit:imrotate:bbox");
 
     const auto outDims = stem::image::rotate_2d_dims(s.H, s.W, angle, isCrop);
     const keel::usize outH = outDims.height;
@@ -298,23 +309,66 @@ Value imrotateCore(const Value &A, keel::f64 angle, keel::StringRef method, keel
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> out_buf(outH * outW * s.C, 0.0, scratch.allocator());
-    (void)stem::image::rotate_2d(
+    keel::discard(stem::image::rotate_2d(
         keel::VolRef<keel::f64>(A.viewDouble(scratch), s.H, s.W, s.C), angle, interp, isCrop,
-        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C));
+        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C)));
     return Value::fromBuffer(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
 }
 
-Value imtranslateCore(const Value &A, keel::f64 dx, keel::f64 dy, keel::Allocator *mr)
+Value imtranslate2dCore(const Value &A, keel::f64 dx, keel::f64 dy, stem::image::RotateInterp interp,
+                        bool fullView, keel::ArrayRef<keel::f64> fillValues, keel::Allocator *mr)
 {
     const Shape s = geomImageShape(A);
     const ValueType t = A.type();
-    if (s.H == 0 || s.W == 0) return makeOut(s.H, s.W, s.C, t, mr);
+    if (!fillValues.empty() && fillValues.size() != 1u && fillValues.size() != s.C)
+        throw Error("imtranslate: FillValues must be a scalar or have length equal to number of channels",
+                    0, 0, "imtranslate", "", "numkit:imtranslate:fillValues");
+    const auto dims = stem::image::translate_2d_dims(s.H, s.W, dx, dy, fullView);
+    if (s.H == 0 || s.W == 0 || dims.height == 0 || dims.width == 0)
+        return makeOut(dims.height, dims.width, s.C, t, mr);
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> out_buf(s.H * s.W * s.C, 0.0, scratch.allocator());
-    (void)stem::image::translate_2d(
-        keel::VolRef<keel::f64>(A.viewDouble(scratch), s.H, s.W, s.C), dx, dy,
-        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), s.H, s.W, s.C));
-    return Value::fromBuffer(outDimsFor(s.H, s.W, s.C), out_buf.as_ref(), t, mr);
+    keel::Array<keel::f64> out_buf(dims.height * dims.width * s.C, 0.0, scratch.allocator());
+    stem::image::Translate2DOptions topts{};
+    topts.dx = dx;
+    topts.dy = dy;
+    topts.interp = interp;
+    topts.full_view = fullView;
+    topts.fill_values = fillValues;
+    keel::discard(stem::image::translate_2d(
+        keel::VolRef<keel::f64>(A.viewDouble(scratch), s.H, s.W, s.C), topts,
+        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), dims.height, dims.width, s.C)));
+    return detail::fromDoubleBufferWideClass(outDimsFor(dims.height, dims.width, s.C),
+                                             out_buf.as_ref(), t, mr);
+}
+
+Value imtranslate3dCore(const Value &V, keel::f64 dx, keel::f64 dy, keel::f64 dz,
+                        stem::image::RotateInterp interp, bool fullView,
+                        keel::f64 fillVal, keel::Allocator *mr)
+{
+    const auto &d = V.dims();
+    const keel::usize H = d.dim(0);
+    const keel::usize W = (d.ndims() >= 2) ? d.dim(1) : 1u;
+    const keel::usize D = (d.ndims() >= 3) ? d.dim(2) : 1u;
+    const ValueType t = V.type();
+    const auto outD = stem::image::translate_3d_dims(H, W, D, dx, dy, dz, fullView);
+    if (H == 0 || W == 0 || D == 0 || outD.height == 0 || outD.width == 0 || outD.depth == 0)
+        return Value::matrix3d(outD.height, outD.width, outD.depth, t, mr);
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::f64> out_buf(outD.height * outD.width * outD.depth, 0.0, scratch.allocator());
+    stem::image::Translate3DOptions topts{};
+    topts.dx = dx;
+    topts.dy = dy;
+    topts.dz = dz;
+    topts.interp = interp;
+    topts.full_view = fullView;
+    topts.fill_value = fillVal;
+    keel::discard(stem::image::translate_3d(
+        keel::VolRef<keel::f64>(V.viewDouble(scratch), H, W, D), topts,
+        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outD.height, outD.width, outD.depth)));
+    return detail::fromDoubleBufferWideClass(
+        Dims{outD.height, outD.width, outD.depth}, out_buf.as_ref(), t, mr);
 }
 
 } // anonymous
@@ -373,18 +427,20 @@ Value impyramidCore(const Value &A, keel::StringRef type, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> out_buf(Hout * Wout * s.C, 0.0, scratch.allocator());
     const auto av = A.viewDouble(scratch);
+    stem::image::PyramidOptions popts{};
+    popts.quantize_intermediate = tryIntTypeRange(t, popts.quantize_min, popts.quantize_max);
     if (reduce) {
-        (void)stem::image::pyramid_reduce_2d(
-            keel::VolRef<keel::f64>(av, s.H, s.W, s.C),
+        keel::discard(stem::image::pyramid_reduce_2d(
+            keel::VolRef<keel::f64>(av, s.H, s.W, s.C), popts,
             keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), Hout, Wout, s.C),
-            scratch.allocator());
+            scratch.allocator()));
     } else {
-        (void)stem::image::pyramid_expand_2d(
-            keel::VolRef<keel::f64>(av, s.H, s.W, s.C),
+        keel::discard(stem::image::pyramid_expand_2d(
+            keel::VolRef<keel::f64>(av, s.H, s.W, s.C), popts,
             keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), Hout, Wout, s.C),
-            scratch.allocator());
+            scratch.allocator()));
     }
-    return Value::fromBuffer(outDimsFor(Hout, Wout, s.C), out_buf.as_ref(), t, mr);
+    return detail::fromDoubleBufferWideClass(outDimsFor(Hout, Wout, s.C), out_buf.as_ref(), t, mr);
 }
 
 Value imresize3Core(const Value &V,
@@ -412,10 +468,11 @@ Value imresize3Core(const Value &V,
     opts.scale_z = scaleZ;
     opts.kernel = k;
     opts.antialias = antialias;
-    (void)stem::image::resize_3d(
+    opts.quantize_intermediate = tryIntTypeRange(T, opts.quantize_min, opts.quantize_max);
+    keel::discard(stem::image::resize_3d(
         keel::VolRef<keel::f64>(V.viewDouble(scratch), inR, inC, inD), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outR, outC, outD),
-        scratch.allocator());
+        scratch.allocator()));
     return Value::fromBuffer(Dims{outR, outC, outD}, out_buf.as_ref(), T, mr);
 }
 
@@ -458,10 +515,10 @@ Value imrotate3Core(const Value &V, keel::f64 angle_deg,
     const ValueType T = V.type();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> out_buf(outDims.height * outDims.width * outDims.depth, 0.0, scratch.allocator());
-    (void)stem::image::imrotate3_resample(
+    keel::discard(stem::image::imrotate3_resample(
         keel::VolRef<keel::f64>(V.viewDouble(scratch), H, W, D),
         angle_deg, Wx, Wy, Wz, interp, fill,
-        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outDims.height, outDims.width, outDims.depth));
+        keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outDims.height, outDims.width, outDims.depth)));
     const Dims d = (outDims.depth == 1u)
         ? Dims{outDims.height, outDims.width}
         : Dims{outDims.height, outDims.width, outDims.depth};
@@ -478,22 +535,148 @@ keel::String geomText(const Value &v)
 
 } // anonymous
 
-Value imresize(const Value &A, const Value &scaleOrSize, keel::ArrayRef<Value> opts, keel::Allocator *mr)
+void imresize(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts,
+              keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
+    if (outs.empty()) return;
+    const bool isIndexed =
+        in2.isNumeric() && !in2.isComplex() && in2.dims().ndims() == 2 &&
+        in2.dims().cols() == 3 && !opts.empty();
+    if (!isIndexed && outs.size() > 1u)
+        throw Error("imresize: too many output arguments for non-indexed image",
+                    0, 0, "imresize", "", "numkit:imresize:tooManyOutputs");
+
+    const Value &cmap = isIndexed ? in2 : Value();
+    Value scaleOrSize = isIndexed ? opts[0] : in2;
+    keel::ArrayRef<Value> rem = isIndexed ? opts.slice(1) : opts;
+
+    if (isIndexed) internal::requireColormap(cmap, "imresize", 2);
+
     keel::String method = keel::String::from("bicubic");
-    if (!opts.empty() && !opts[0].isEmpty()) method = geomText(opts[0]);
-    if (!scaleOrSize.isNumeric())
+    bool antialias = true;
+    keel::String cmapMode = keel::String::from("optimized");
+    bool dither = true;
+
+    keel::usize optStart = 0u;
+    if (optStart < rem.size() && !rem[optStart].isEmpty() && rem[optStart].isText()) {
+        keel::String s = rem[optStart].toString();
+        const bool isNvKey = s.is_one_of_ignore_ascii_case(
+            {"antialiasing", "method", "outputsize", "scale", "colormap", "dither"});
+        if (!isNvKey) {
+            method = keel::move(s);
+            ++optStart;
+        }
+    }
+
+    argcheck::ArgParser ap(rem.slice(optStart), "imresize", isIndexed ? 4u + optStart : 3u + optStart);
+    ap.forEachRawNvPair([&](keel::StringRef name, const Value &val) {
+        if (name.equals_ignore_ascii_case("antialiasing")) {
+            antialias = (val.toScalar() != 0.0);
+        } else if (name.equals_ignore_ascii_case("method")) {
+            method = geomText(val);
+        } else if (name.equals_ignore_ascii_case("colormap")) {
+            keel::String cm = geomText(val);
+            if (!cm.is_one_of_ignore_ascii_case({"optimized", "original"}))
+                throw Error("imresize: Colormap must be 'optimized' or 'original'",
+                            0, 0, "imresize", "", "numkit:imresize:colormap");
+            cmapMode = keel::move(cm);
+        } else if (name.equals_ignore_ascii_case("dither")) {
+            if (val.isText()) {
+                const keel::String ds = val.toString();
+                if (ds.equals_ignore_ascii_case("dither")) dither = true;
+                else if (ds.equals_ignore_ascii_case("nodither")) dither = false;
+                else throw Error("imresize: Dither must be true/false or 'dither'/'nodither'",
+                                 0, 0, "imresize", "", "numkit:imresize:dither");
+            } else {
+                dither = (val.toScalar() != 0.0);
+            }
+        } else if (name.equals_ignore_ascii_case("outputsize") || name.equals_ignore_ascii_case("scale")) {
+            scaleOrSize = val;
+        } else {
+            throw Error(keel::format("imresize: unknown parameter '{}'", name),
+                        0, 0, "imresize", "", "numkit:imresize:nv");
+        }
+    }, "badNv", "unpairedNv");
+
+    if (in1.isEmpty())
+        throw Error("imresize: input image A must be nonempty",
+                    0, 0, "imresize", "", "numkit:imresize:emptyInput");
+    const Shape s = geomImageShape(in1);
+
+    if (!scaleOrSize.isNumeric() || scaleOrSize.isComplex())
         throw Error("imresize: 2nd arg must be a numeric scalar scale or a 2-element [outH outW]",
                     0, 0, "imresize", "", "numkit:imresize:size");
-    if (scaleOrSize.numel() == 1u)
-        return imresizeScaleCore(A, scaleOrSize.toScalar(), method.as_ref(), mr);
-    if (scaleOrSize.numel() == 2u) {
+
+    keel::usize outH = 0u, outW = 0u;
+    keel::f64 scaleY = 0.0, scaleX = 0.0;
+    if (scaleOrSize.numel() == 1u) {
+        const keel::f64 sc = scaleOrSize.toScalar();
+        checkImresizeScale(sc);
+        if (!keel::is_finite(sc))
+            throw Error("imresize: scale must be finite and positive",
+                        0, 0, "imresize", "", "numkit:imresize:scale");
+        outH = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::ceil(sc * keel::as<keel::f64>(s.H))));
+        outW = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::ceil(sc * keel::as<keel::f64>(s.W))));
+        scaleY = scaleX = sc;
+    } else if (scaleOrSize.numel() == 2u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const auto sv = scaleOrSize.viewDouble(scratch);
-        return detail::imresize(A, keel::as<keel::usize>(sv[0]), keel::as<keel::usize>(sv[1]), method.as_ref(), mr);
+        const keel::f64 r = sv[0];
+        const keel::f64 c = sv[1];
+        const bool rNan = keel::is_nan(r);
+        const bool cNan = keel::is_nan(c);
+        if ((rNan && cNan) ||
+            (!rNan && (!keel::is_finite(r) || r <= 0.0)) ||
+            (!cNan && (!keel::is_finite(c) || c <= 0.0)))
+            throw Error("imresize: target output size must have positive finite dimensions (at most one NaN)",
+                        0, 0, "imresize", "", "numkit:imresize:size");
+        if (rNan) {
+            outW = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::ceil(c)));
+            outH = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::round(
+                c * keel::as<keel::f64>(s.H) / keel::as<keel::f64>(s.W))));
+        } else if (cNan) {
+            outH = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::ceil(r)));
+            outW = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::round(
+                r * keel::as<keel::f64>(s.W) / keel::as<keel::f64>(s.H))));
+        } else {
+            outH = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::ceil(r)));
+            outW = keel::max<keel::usize>(1u, keel::as<keel::usize>(keel::ceil(c)));
+        }
+        scaleY = keel::as<keel::f64>(outH) / keel::as<keel::f64>(s.H);
+        scaleX = keel::as<keel::f64>(outW) / keel::as<keel::f64>(s.W);
+    } else {
+        throw Error("imresize: 2nd arg must be a scalar scale or a 2-element [outH outW]",
+                    0, 0, "imresize", "", "numkit:imresize:size");
     }
-    throw Error("imresize: 2nd arg must be a scalar scale or a 2-element [outH outW]",
-                0, 0, "imresize", "", "numkit:imresize:size");
+
+    if (!isIndexed) {
+        outs[0] = imresizeCore(in1, outH, outW, scaleY, scaleX, method.as_ref(), antialias, true, mr);
+        return;
+    }
+
+    const stem::image::ResizeKernel k = parseResize2Kernel(method.as_ref());
+    if (k == stem::image::ResizeKernel::Nearest) {
+        outs[0] = imresizeCore(in1, outH, outW, scaleY, scaleX, method.as_ref(), antialias, false, mr);
+        if (outs.size() >= 2u) outs[1] = cmap;
+        return;
+    }
+
+    Value rgb = ind2rgb(in1, cmap, mr);
+    Value rgbResized = imresizeCore(rgb, outH, outW, scaleY, scaleX, method.as_ref(), antialias, false, mr);
+    keel::transform(keel::ArrayRef<keel::f64>(rgbResized.doubleData(), rgbResized.numel()),
+                    [](keel::f64 v) noexcept {
+                        if (!keel::is_finite(v)) return 0.0;
+                        return keel::min(1.0, keel::max(0.0, v));
+                    },
+                    keel::MutArrayRef<keel::f64>(rgbResized.doubleDataMut(), rgbResized.numel()));
+    Value cmapArg = cmapMode.equals_ignore_ascii_case("original")
+        ? cmap
+        : Value::scalar(keel::as<keel::f64>(cmap.dims().rows()), mr);
+    Value ditherArg = Value::fromString(dither ? "dither" : "nodither", mr);
+    Value pair[2];
+    rgb2ind(rgbResized, cmapArg, ditherArg, keel::MutArrayRef<Value>(pair, 2u), mr);
+    outs[0] = keel::move(pair[0]);
+    if (outs.size() >= 2u) outs[1] = keel::move(pair[1]);
 }
 
 Value imresize3(const Value &V, keel::ArrayRef<Value> opts, keel::Allocator *mr)
@@ -616,15 +799,104 @@ Value imresize3(const Value &V, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     return imresize3Core(V, outRows, outCols, outDeps, scY, scX, scZ, method.as_ref(), antialias, mr);
 }
 
-Value imcrop(const Value &A, const Value &rect, keel::ArrayRef<Value> opts, keel::Allocator *mr)
+void imcrop(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts,
+            keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
+    if (outs.empty()) return;
     argcheck::checkNargin(2u + opts.size(), 2u, 5u, "imcrop");
-    if (!rect.isNumeric() || rect.numel() < 4u)
+    const keel::usize n = 2u + opts.size();
+
+    const Value *imgP = nullptr;
+    const Value *rectP = nullptr;
+    const Value *worldXP = nullptr;
+    const Value *worldYP = nullptr;
+    if (n == 2u) {
+        imgP = &in1;
+        rectP = &in2;
+    } else if (n == 3u) {
+        imgP = &in1;
+        internal::requireColormap(in2, "imcrop", 2);
+        rectP = &opts[0];
+    } else if (n == 4u) {
+        worldXP = &in1;
+        worldYP = &in2;
+        imgP = &opts[0];
+        rectP = &opts[1];
+    } else {
+        worldXP = &in1;
+        worldYP = &in2;
+        imgP = &opts[0];
+        internal::requireColormap(opts[1], "imcrop", 4);
+        rectP = &opts[2];
+    }
+
+    const Value &A = *imgP;
+    const Value &rect = *rectP;
+    if (!rect.isNumeric() || rect.isComplex() || rect.numel() != 4u)
         throw Error("imcrop: rect must be a numeric vector with 4 elements",
                     0, 0, "imcrop", "", "numkit:imcrop:rect");
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto rv = rect.viewDouble(scratch);
-    return imcropCore(A, rv[0], rv[1], rv[2], rv[3], mr);
+    const Shape s = geomImageShape(A);
+
+    keel::f64 x1 = rv[0], x2 = rv[0] + rv[2];
+    keel::f64 y1 = rv[1], y2 = rv[1] + rv[3];
+    keel::f64 xOut0 = 1.0, xOut1 = keel::as<keel::f64>(s.W);
+    keel::f64 yOut0 = 1.0, yOut1 = keel::as<keel::f64>(s.H);
+
+    if (worldXP != nullptr) {
+        checkAxes2pixArgs(*worldXP);
+        checkAxes2pixArgs(*worldYP);
+        const auto xv = worldXP->viewDouble(scratch);
+        const auto yv = worldYP->viewDouble(scratch);
+        xOut0 = xv.front(); xOut1 = xv.back();
+        yOut0 = yv.front(); yOut1 = yv.back();
+        const keel::f64 wxIn[2] = {x1, x2};
+        const keel::f64 wyIn[2] = {y1, y2};
+        keel::f64 pxOut[2] = {0.0, 0.0};
+        keel::f64 pyOut[2] = {0.0, 0.0};
+        stem::image::axes2pix_real(keel::as<keel::f64>(s.W), xOut0, xOut1,
+                                   keel::ArrayRef<keel::f64>(wxIn, 2u),
+                                   keel::MutArrayRef<keel::f64>(pxOut, 2u));
+        stem::image::axes2pix_real(keel::as<keel::f64>(s.H), yOut0, yOut1,
+                                   keel::ArrayRef<keel::f64>(wyIn, 2u),
+                                   keel::MutArrayRef<keel::f64>(pyOut, 2u));
+        x1 = pxOut[0]; x2 = pxOut[1];
+        y1 = pyOut[0]; y2 = pyOut[1];
+    }
+
+    Value cropped = imcropWindow(A, x1, x2, y1, y2, mr);
+    auto makeSpan = [&](keel::f64 a, keel::f64 b) {
+        Value v = Value::matrix(1, 2, ValueType::DOUBLE, mr);
+        v.doubleDataMut()[0] = a;
+        v.doubleDataMut()[1] = b;
+        return v;
+    };
+    auto makeRectOut = [&]() {
+        Value v = Value::matrix(1, 4, ValueType::DOUBLE, mr);
+        v.doubleDataMut()[0] = rv[0];
+        v.doubleDataMut()[1] = rv[1];
+        v.doubleDataMut()[2] = rv[2];
+        v.doubleDataMut()[3] = rv[3];
+        return v;
+    };
+
+    if (outs.size() == 1u) {
+        outs[0] = keel::move(cropped);
+    } else if (outs.size() == 2u) {
+        outs[0] = keel::move(cropped);
+        outs[1] = makeRectOut();
+    } else if (outs.size() == 3u) {
+        outs[0] = makeSpan(xOut0, xOut1);
+        outs[1] = makeSpan(yOut0, yOut1);
+        outs[2] = keel::move(cropped);
+    } else {
+        outs[0] = makeSpan(xOut0, xOut1);
+        outs[1] = makeSpan(yOut0, yOut1);
+        outs[2] = keel::move(cropped);
+        outs[3] = makeRectOut();
+    }
 }
 
 Value imcrop3(const Value &V, const Value &cuboid, keel::Allocator *mr)
@@ -693,14 +965,59 @@ Value imrotate3(const Value &V, const Value &angleVal, const Value &W,
     return imrotate3Core(V, angle, Wx, Wy, Wz, method.as_ref(), bbox.as_ref(), fill, mr);
 }
 
-Value imtranslate(const Value &A, const Value &translation, keel::ArrayRef<Value> /*opts*/, keel::Allocator *mr)
+Value imtranslate(const Value &A, const Value &translation, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    if (!translation.isNumeric() || translation.numel() < 2u)
-        throw Error("imtranslate: vector must be a numeric vector with 2 elements",
+    const bool is3dVol = A.dims().ndims() >= 3 && A.dims().dim(2) > 1u;
+    const keel::usize nT = translation.numel();
+    if (!translation.isNumeric() || translation.isComplex() ||
+        (!is3dVol && nT != 2u) || (is3dVol && nT != 2u && nT != 3u))
+        throw Error("imtranslate: translation vector must match image dimensionality",
                     0, 0, "imtranslate", "", "numkit:imtranslate:vec");
+
+    keel::String method = keel::String::from("linear");
+    bool fullView = false;
+    keel::Array<keel::f64> fillValues;
+
+    keel::usize optStart = 0u;
+    if (optStart < opts.size() && !opts[optStart].isEmpty() && opts[optStart].isText()) {
+        keel::String s = opts[optStart].toString();
+        if (!s.is_one_of_ignore_ascii_case({"outputview", "fillvalues"})) {
+            method = keel::move(s);
+            ++optStart;
+        }
+    }
+    const auto interp = parseRotateInterp(method.as_ref(), "imtranslate", "numkit:imtranslate:method");
+
+    argcheck::ArgParser ap(opts.slice(optStart), "imtranslate", 3u + optStart);
+    ap.forEachRawNvPair([&](keel::StringRef name, const Value &val) {
+        if (name.equals_ignore_ascii_case("outputview")) {
+            const keel::String ov = geomText(val);
+            if (ov.equals_ignore_ascii_case("full")) fullView = true;
+            else if (ov.equals_ignore_ascii_case("same")) fullView = false;
+            else throw Error("imtranslate: OutputView must be 'same' or 'full'",
+                             0, 0, "imtranslate", "", "numkit:imtranslate:outputView");
+        } else if (name.equals_ignore_ascii_case("fillvalues")) {
+            if (!val.isNumeric() || val.isComplex() || val.isEmpty())
+                throw Error("imtranslate: FillValues must be a nonempty real numeric scalar or vector",
+                            0, 0, "imtranslate", "", "numkit:imtranslate:fillValues");
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            fillValues.assign(val.viewDouble(scratch));
+        } else {
+            throw Error(keel::format("imtranslate: unknown parameter '{}'", name),
+                        0, 0, "imtranslate", "", "numkit:imtranslate:nv");
+        }
+    }, "badNv", "unpairedNv");
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto tv = translation.viewDouble(scratch);
-    return imtranslateCore(A, tv[0], tv[1], mr);
+    if (nT == 3u) {
+        if (fillValues.size() > 1u)
+            throw Error("imtranslate: FillValues must be scalar for 3-D volume translation",
+                        0, 0, "imtranslate", "", "numkit:imtranslate:fillValues");
+        const keel::f64 fv = fillValues.empty() ? 0.0 : fillValues[0];
+        return imtranslate3dCore(A, tv[0], tv[1], tv[2], interp, fullView, fv, mr);
+    }
+    return imtranslate2dCore(A, tv[0], tv[1], interp, fullView, fillValues.as_ref(), mr);
 }
 
 Value impyramid(const Value &A, const Value &direction, keel::Allocator *mr)

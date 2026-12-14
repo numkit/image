@@ -156,9 +156,104 @@ Value to_int_impl(const Value &x, ValueType target, keel::Allocator *mr) {
 void checkRgb2grayArgs(const Value &x)
 {
     const auto &d = x.dims();
-    if (!d.is3D() || d.pages() != 3)
-        throw Error("rgb2gray: input must be H×W×3", 0, 0, "rgb2gray", "",
+    const bool isRgb3d = d.is3D() && d.pages() == 3u;
+    const bool isCmap2d = !d.is3D() && d.cols() == 3u;
+    if (!isRgb3d && !isCmap2d)
+        throw Error("rgb2gray: input must be HxWx3 or Nx3 colormap", 0, 0, "rgb2gray", "",
                     "numkit:rgb2gray:size");
+}
+
+bool parseIndexedFlag(const Value &opt, const char *fn)
+{
+    if (opt.isUnset()) return false;
+    if (!opt.isText()) {
+        throw Error(keel::format("{}: option must be 'indexed'", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:flag", fn));
+    }
+    const keel::String s = opt.toString();
+    if (s.equals_ignore_ascii_case("indexed")) return true;
+    throw Error(keel::format("{}: unrecognized option '{}'", fn, s.as_ref()),
+                0, 0, fn, "", keel::format("numkit:{}:flag", fn));
+}
+
+Value allocLike(const Value &x, ValueType target, keel::Allocator *mr)
+{
+    return x.isScalar() ? Value::matrix(1, 1, target, mr)
+                        : Value::forDimsUninit(x.dims(), target, mr);
+}
+
+Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel::Allocator *mr)
+{
+    if (x.isComplex())
+        throw Error(keel::format("{}: indexed image must be real", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:complex", fn));
+    const ValueType xt = x.type();
+    if (xt != ValueType::DOUBLE && xt != ValueType::SINGLE &&
+        xt != ValueType::UINT8 && xt != ValueType::UINT16) {
+        throw Error(keel::format("{}: indexed image must be double, single, uint8, or uint16", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:class", fn));
+    }
+    if (xt == target) return x;
+    if (xt == ValueType::DOUBLE && target == ValueType::SINGLE)
+        return Value::fromBuffer(x.dims(), x.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+    if (xt == ValueType::SINGLE && target == ValueType::DOUBLE)
+        return Value::fromBuffer(x.dims(), x.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
+
+    const keel::usize n = x.numel();
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    if (target == ValueType::DOUBLE) {
+        Value out = allocLike(x, ValueType::DOUBLE, mr);
+        if (n == 0u) return out;
+        if (xt == ValueType::UINT8)
+            stem::image::indexed_u8_to_float(x.asArrayRef<keel::u8>(), out.asMutArrayRef<keel::f64>());
+        else
+            stem::image::indexed_u16_to_float(x.asArrayRef<keel::u16>(), out.asMutArrayRef<keel::f64>());
+        return out;
+    }
+    if (n == 0u) return allocLike(x, ValueType::SINGLE, mr);
+    keel::Array<keel::f64> tmp(n, scratch.allocator());
+    if (xt == ValueType::UINT8)
+        stem::image::indexed_u8_to_float(x.asArrayRef<keel::u8>(), tmp.as_mut_ref());
+    else
+        stem::image::indexed_u16_to_float(x.asArrayRef<keel::u16>(), tmp.as_mut_ref());
+    return Value::fromBuffer(x.dims(), tmp.as_ref(), ValueType::SINGLE, mr);
+}
+
+Value indexedToUintImpl(const Value &x, ValueType target, const char *fn, keel::Allocator *mr)
+{
+    if (x.isComplex())
+        throw Error(keel::format("{}: indexed image must be real", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:complex", fn));
+    const ValueType xt = x.type();
+    if (xt != ValueType::DOUBLE && xt != ValueType::SINGLE &&
+        xt != ValueType::UINT8 && xt != ValueType::UINT16) {
+        throw Error(keel::format("{}: indexed image must be double, single, uint8, or uint16", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:class", fn));
+    }
+    if (xt == target) return x;
+    Value out = allocLike(x, target, mr);
+    const keel::usize n = x.numel();
+    if (n == 0u) return out;
+
+    if (xt == ValueType::UINT8 && target == ValueType::UINT16) {
+        stem::image::indexed_u8_to_u16(x.asArrayRef<keel::u8>(), out.asMutArrayRef<keel::u16>());
+        return out;
+    }
+    if (xt == ValueType::UINT16 && target == ValueType::UINT8) {
+        if (stem::image::indexed_u16_to_u8(x.asArrayRef<keel::u16>(), out.asMutArrayRef<keel::u8>()).is_err())
+            throw Error("im2uint8: indexed image values exceed 255", 0, 0, fn, "", "numkit:im2uint8:range");
+        return out;
+    }
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto xv = x.viewDouble(scratch);
+    if (target == ValueType::UINT8) {
+        if (stem::image::indexed_float_to_u8(xv, out.asMutArrayRef<keel::u8>()).is_err())
+            throw Error("im2uint8: indexed image values must be in [1, 256]", 0, 0, fn, "", "numkit:im2uint8:range");
+    } else {
+        if (stem::image::indexed_float_to_u16(xv, out.asMutArrayRef<keel::u16>()).is_err())
+            throw Error("im2uint16: indexed image values must be in [1, 65536]", 0, 0, fn, "", "numkit:im2uint16:range");
+    }
+    return out;
 }
 
 } // anonymous
@@ -189,25 +284,29 @@ Value im2uint16(const Value &x, keel::Allocator *mr) {
 
 Value im2double(const Value &x, const Value &opt, keel::Allocator *mr)
 {
-    (void)opt;
+    if (parseIndexedFlag(opt, "im2double"))
+        return indexedToFloatImpl(x, ValueType::DOUBLE, "im2double", mr);
     return detail::im2double(x, mr);
 }
 
 Value im2single(const Value &x, const Value &opt, keel::Allocator *mr)
 {
-    (void)opt;
+    if (parseIndexedFlag(opt, "im2single"))
+        return indexedToFloatImpl(x, ValueType::SINGLE, "im2single", mr);
     return detail::im2single(x, mr);
 }
 
 Value im2uint8(const Value &x, const Value &opt, keel::Allocator *mr)
 {
-    (void)opt;
+    if (parseIndexedFlag(opt, "im2uint8"))
+        return indexedToUintImpl(x, ValueType::UINT8, "im2uint8", mr);
     return detail::im2uint8(x, mr);
 }
 
 Value im2uint16(const Value &x, const Value &opt, keel::Allocator *mr)
 {
-    (void)opt;
+    if (parseIndexedFlag(opt, "im2uint16"))
+        return indexedToUintImpl(x, ValueType::UINT16, "im2uint16", mr);
     return detail::im2uint16(x, mr);
 }
 
@@ -244,53 +343,62 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
 {
     checkRgb2grayArgs(x);
     const auto &d = x.dims();
+    if (!d.is3D() && d.cols() == 3u) {
+        const keel::usize N = d.rows();
+        Value out = Value::matrix(N, 3u, ValueType::DOUBLE, mr);
+        if (N == 0u) return out;
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const Value cmapD = (x.type() == ValueType::DOUBLE) ? x : detail::im2double(x, scratch.allocator());
+        stem::image::cmap2gray_nx3(cmapD.viewDouble(scratch), N, out.asMutArrayRef<keel::f64>());
+        return out;
+    }
     const keel::usize H = d.rows(), W = d.cols();
     const keel::usize plane = H * W;
     Value out = Value::matrix(H, W, x.type(), mr);
 
     if (x.type() == ValueType::UINT8) {
         const keel::u8 *R = x.uint8Data();
-        (void)stem::image::rgb_to_gray_planar(
+        keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::u8>(R, plane),
             keel::ArrayRef<keel::u8>(R + plane, plane),
             keel::ArrayRef<keel::u8>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), plane));
+            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), plane)));
         return out;
     }
     if (x.type() == ValueType::DOUBLE) {
         const keel::f64 *R = x.doubleData();
-        (void)stem::image::rgb_to_gray_planar(
+        keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::f64>(R, plane),
             keel::ArrayRef<keel::f64>(R + plane, plane),
             keel::ArrayRef<keel::f64>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), plane));
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), plane)));
         return out;
     }
     if (x.type() == ValueType::SINGLE) {
         const keel::f32 *R = x.singleData();
-        (void)stem::image::rgb_to_gray_planar(
+        keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::f32>(R, plane),
             keel::ArrayRef<keel::f32>(R + plane, plane),
             keel::ArrayRef<keel::f32>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::f32>(out.singleDataMut(), plane));
+            keel::MutArrayRef<keel::f32>(out.singleDataMut(), plane)));
         return out;
     }
     if (x.type() == ValueType::UINT16) {
         const keel::u16 *R = x.uint16Data();
-        (void)stem::image::rgb_to_gray_planar(
+        keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::u16>(R, plane),
             keel::ArrayRef<keel::u16>(R + plane, plane),
             keel::ArrayRef<keel::u16>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::u16>(out.uint16DataMut(), plane));
+            keel::MutArrayRef<keel::u16>(out.uint16DataMut(), plane)));
         return out;
     }
     if (x.type() == ValueType::INT16) {
         const keel::i16 *R = x.int16Data();
-        (void)stem::image::rgb_to_gray_planar(
+        keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::i16>(R, plane),
             keel::ArrayRef<keel::i16>(R + plane, plane),
             keel::ArrayRef<keel::i16>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::i16>(out.int16DataMut(), plane));
+            keel::MutArrayRef<keel::i16>(out.int16DataMut(), plane)));
         return out;
     }
 
@@ -302,14 +410,17 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
 
 Value rgb2gray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     return detail::rgb2gray(x, mr);
 }
 
 Value im2gray(const Value &x, keel::Allocator *mr) {
     const auto &d = x.dims();
     if (d.is3D() && d.pages() == 3) return detail::rgb2gray(x, mr);
-    return x;  // already grayscale (or unsupported shape — pass through)
+    if (d.ndim() > 2u)
+        throw Error("im2gray: multi-channel image must be M-by-N-by-3", 0, 0, "im2gray", "",
+                    "numkit:im2gray:size");
+    return x;  // already grayscale
 }
 
 namespace {
@@ -392,7 +503,7 @@ Value iptnum2ordinal(const Value &num, keel::Allocator *mr)
 
 Value imcast(const Value &I, const Value &targetType, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (!targetType.isText())
         throw Error("imcast: TYPE must be a string",
                     0, 0, "imcast", "", "numkit:imcast:type");
@@ -676,7 +787,7 @@ Value isbw(const Value &BW, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 
 Value isgray(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (!spatial_pages_eq(I, 1)) return bool_scalar(false, mr);
     if (I.numel() == 0)          return bool_scalar(false, mr);
     if (internal::isStdImageIntClass(I.type())) return bool_scalar(true, mr);
@@ -685,7 +796,7 @@ Value isgray(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 
 Value isind(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (!spatial_pages_eq(I, 1)) return bool_scalar(false, mr);
     if (I.numel() == 0)          return bool_scalar(false, mr);
     if (I.type() == ValueType::UINT8 || I.type() == ValueType::UINT16)
@@ -695,7 +806,7 @@ Value isind(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 
 Value isrgb(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (!spatial_pages_eq(I, 3)) return bool_scalar(false, mr);
     if (I.numel() == 0)          return bool_scalar(false, mr);
     if (internal::isStdImageIntClass(I.type())) return bool_scalar(true, mr);
@@ -704,7 +815,7 @@ Value isrgb(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 
 Value iscolormap(const Value &cmap, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     const auto &d = cmap.dims();
     if (d.is3D())                return bool_scalar(false, mr);
     if (d.cols() != 3)           return bool_scalar(false, mr);

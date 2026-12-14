@@ -3,6 +3,7 @@
 #include <keel/core.h>
 #include <keel/ref.h>
 #include <numkit/image.hpp>
+#include "image_internal.hpp"
 #include <numkit/sys/bind.hpp>
 #include <numkit/sys/plugin.hpp>
 
@@ -70,8 +71,8 @@ constexpr BuiltinEntry kImageEntries[] = {
 
     // Quality metrics (8)
     entry<"immse",  &immse>(),
-    entry<"psnr",   &psnr,  2u>(),
-    entry<"ssim",   &ssim,  2u>(),
+    entryMulti<"psnr", 2u, 3u, 2u, &psnr>(),
+    entryMultiOpts<"ssim", 2u, 2u, 2u, &ssim>(),
     entry<"mean2",  &mean2>(),
     entry<"std2",   &std2>(),
     entry<"corr2",  &corr2>(),
@@ -79,7 +80,7 @@ constexpr BuiltinEntry kImageEntries[] = {
     entryMultiOpts<"multissim",  2u, 2u, 2u, &multissim>(),
 
     // Texture analysis (2)
-    entry<"graycomatrix", &graycomatrix, 1u>(),
+    entryMultiOpts<"graycomatrix", 1u, 1u, 2u, &graycomatrix>(),
     entry<"graycoprops",  &graycoprops,  1u>(),
 
     // Transforms & deconvolution (15)
@@ -100,7 +101,7 @@ constexpr BuiltinEntry kImageEntries[] = {
     entry<"checkerboard",   &checkerboard,   0u>(),
 
     // Image & DICOM I/O (8)
-    entryMultiOptsCtx<"imread",    1u, 1u, 2u, &imread>(),
+    entryMultiOptsCtx<"imread",    1u, 1u, 3u, &imread>(),
     entry<"imwrite",  &imwrite,  2u>(),
     entry<"imfinfo",  &imfinfo,  1u>(),
     entry<"isdicom",  &isdicom>(),
@@ -152,7 +153,7 @@ constexpr BuiltinEntry kImageEntries[] = {
     entry<"rgb2lin",       &rgb2lin, 1u>(),
     entry<"lin2rgb",       &lin2rgb, 1u>(),
     entry<"whitepoint",    &whitepoint, 0u>(),
-    entry<"deltaE",        &deltaE>(),
+    entry<"deltaE",        &deltaE, 2u>(),
     entry<"rgbwide2ycbcr", &rgbwide2ycbcr, 2u>(),
     entry<"ycbcr2rgbwide", &ycbcr2rgbwide, 2u>(),
     entry<"rgbwide2xyz",   &rgbwide2xyz, 2u>(),
@@ -173,7 +174,7 @@ constexpr BuiltinEntry kImageEntries[] = {
     entry<"stretchlim",  &stretchlim, 1u>(),
     entry<"imadjust",    &imadjust,   1u>(),
     entry<"imadjustn",   &imadjustn,  1u>(),
-    entry<"histeq",      &histeq,     1u>(),
+    entryMulti<"histeq", 1u, 3u, 2u, &histeq>(),
     entry<"adapthisteq", &adapthisteq, 1u>(),
     entry<"adaptthresh", &adaptthresh, 1u>(),
     entry<"imflatfield", &imflatfield, 2u>(),
@@ -188,9 +189,9 @@ constexpr BuiltinEntry kImageEntries[] = {
     entryMulti<"imquantize",  2u, 3u, 2u, &imquantize>(),
 
     // Geometric Transforms (9)
-    entry<"imresize",    &imresize,    2u>(),
+    entryMultiOpts<"imresize", 2u, 2u, 2u, &imresize>(),
     entry<"imresize3",   &imresize3,   2u>(),
-    entry<"imcrop",      &imcrop,      2u>(),
+    entryMultiOpts<"imcrop", 2u, 2u, 4u, &imcrop>(),
     entry<"imcrop3",     &imcrop3>(),
     entry<"imrotate",    &imrotate,    2u>(),
     entry<"imrotate3",   &imrotate3,   3u>(),
@@ -203,12 +204,13 @@ constexpr BuiltinEntry kImageEntries[] = {
     entryMulti<"imgradient",   1u, 2u, 2u, &imgradient>(),
     entryMultiOpts<"imgradientxyz", 1u, 1u, 3u, &imgradientxyz>(),
     entryMulti<"imgradient3",  1u, 3u, 3u, &imgradient3>(),
-    entry<"edge",         &edge,         1u>(),
+    entryMultiOpts<"edge", 1u, 1u, 4u, &edge>(),
     entry<"cornermetric", &cornermetric, 1u>(),
     entry<"corner",       &corner,       1u>(),
     entryMultiOpts<"hough",         1u, 1u, 3u, &hough>(),
     entry<"houghpeaks",   &houghpeaks,   1u>(),
     entry<"houghlines",   &houghlines,   4u>(),
+    entryMulti<"radon", 1u, 3u, 2u, &radon>(),
     entryMultiOpts<"imfindcircles", 2u, 2u, 3u, &imfindcircles>(),
 
     // Connected Components & Region Analysis (17)
@@ -221,7 +223,7 @@ constexpr BuiltinEntry kImageEntries[] = {
     entry<"bwarea",     &bwarea>(),
     entry<"bwperim",    &bwperim,    1u>(),
     entry<"bwareaopen", &bwareaopen, 2u>(),
-    entryMulti<"bwboundaries", 1u, 3u, 3u, &bwboundaries>(),
+    entryMulti<"bwboundaries", 1u, 3u, 4u, &bwboundaries>(),
     entry<"regionprops",&regionprops,1u>(),
     entryMulti<"bwdist", 1u, 2u, 2u, &bwdist>(),
     entry<"bweuler",    &bweuler,    1u>(),
@@ -242,7 +244,7 @@ constexpr BuiltinEntry kImageEntries[] = {
     entry<"roifilt2",          &roifilt2,          3u>(),
     entry<"imguidedfilter",    &imguidedfilter,    1u>(),
     entry<"imdiffusefilt",     &imdiffusefilt,     1u>(),
-    entryMultiOpts<"imgaborfilt", 3u, 3u, 2u, &imgaborfilt>(),
+    entryMultiOpts<"imgaborfilt", 2u, 2u, 2u, &imgaborfilt>(),
     entryMultiOpts<"imnlmfilt",   1u, 1u, 2u, &imnlmfilt>(),
     entry<"imboxfilt3",        &imboxfilt3,        1u>(),
     entry<"convmtx2",          &convmtx2,          2u>(),
@@ -316,6 +318,8 @@ constexpr BuiltinEntry kImageEntries[] = {
 
 void install(PluginContext &ctx)
 {
+    detail::registerGaborClass(ctx);
+    detail::registerStrelClass(ctx);
     ctx.registerFunctions("image", keel::ArrayRef<BuiltinEntry>(kImageEntries));
 }
 

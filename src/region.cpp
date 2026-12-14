@@ -20,6 +20,7 @@
 #include "image_internal.hpp"
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/argcheck.hpp>
+#include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 
@@ -49,7 +50,8 @@ void checkBwboundariesArgs(const Value &BW)
 }
 
 struct CCInfo {
-    keel::usize H = 0, W = 0;
+    keel::usize H = 0, W = 0, D = 1;
+    bool is3d = false;
     keel::usize K = 0;
     const Value *pixList = nullptr;
 };
@@ -76,6 +78,8 @@ CCInfo parse_cc(const Value &CC, const char *fn)
     const auto szv = sz.viewDouble(scratch);
     info.H = keel::as<keel::usize>(szv[0]);
     info.W = keel::as<keel::usize>(szv[1]);
+    info.D = (szv.size() >= 3u) ? keel::as<keel::usize>(szv[2]) : 1u;
+    info.is3d = (szv.size() >= 3u && info.D > 1u);
     info.K = keel::as<keel::usize>(need("NumObjects").toScalar());
     info.pixList = &need("PixelIdxList");
     return info;
@@ -197,12 +201,51 @@ namespace detail {
 Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
 {
     checkBwconncompArgs(BW);
-    if (conn != 4) conn = 8;
+    const bool is3d = BW.dims().is3D();
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
-    const keel::usize N = H * W;
+    const keel::usize D = is3d ? BW.dims().pages() : 1u;
+    const keel::usize N = BW.numel();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto fg = BW.viewLogicalBytes(scratch);
+
+    auto cc = Value::structArray(1, 1, mr);
+    cc.setField(0u, "Connectivity", Value::scalar(keel::as<keel::f64>(conn), mr));
+    Value sz = Value::matrix(1u, is3d ? 3u : 2u, ValueType::DOUBLE, mr);
+    sz.doubleDataMut()[0] = keel::as<keel::f64>(H);
+    sz.doubleDataMut()[1] = keel::as<keel::f64>(W);
+    if (is3d) sz.doubleDataMut()[2] = keel::as<keel::f64>(D);
+    cc.setField(0u, "ImageSize", keel::move(sz));
+
+    if (is3d) {
+        keel::Array<keel::i32> labels(N, 0, scratch.allocator());
+        keel::i32 K = 0;
+        if (N > 0u) {
+            auto r = stem::image::bwlabel_3d(
+                keel::VolRef<keel::u8>(fg, H, W, D), conn,
+                keel::MutVolRef<keel::i32>(labels.as_mut_ref(), H, W, D), scratch.allocator());
+            K = r.value_or(0);
+        }
+        cc.setField(0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
+        const keel::usize ku = keel::as<keel::usize>(K);
+        Value pixList = Value::cell(1u, ku, mr);
+        if (ku > 0u) {
+            keel::Allocator *a = mr ? mr : keel::default_allocator();
+            keel::Array<keel::usize> counts(ku, 0u, a);
+            stem::image::count_labels_1based(labels.as_ref(), ku, counts.as_mut_ref());
+            keel::Array<keel::f64 *> ptrs(ku, nullptr, a);
+            keel::Array<keel::usize> kIdxs(ku, 0u, a);
+            keel::iota(kIdxs.as_mut_ref(), keel::usize{0u});
+            keel::for_each(kIdxs.as_ref(), [&](keel::usize k) {
+                pixList.cellAt(k) = Value::matrixUninit(counts[k], 1u, ValueType::DOUBLE, mr);
+                ptrs[k] = pixList.cellAt(k).doubleDataMut();
+            });
+            stem::image::scatter_labels_linear_1based(labels.as_ref(), ku, ptrs.as_mut_ref());
+        }
+        cc.setField(0u, "PixelIdxList", keel::move(pixList));
+        return cc;
+    }
+
     stem::image::BwColumnRunsResult rres(mr);
     if (N > 0) {
         auto r = stem::image::bw_column_runs_2d(
@@ -210,16 +253,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         if (r.is_ok()) rres = keel::move(*r);
     }
     const keel::i32 K = rres.num_labels;
-
-    auto cc = Value::structArray(1, 1, mr);
-    auto &el = cc.structArrayElem(0);
-    el.put(keel::String::from("Connectivity"), Value::scalar(keel::as<keel::f64>(conn), mr));
-
-    Value sz = Value::matrix(1, 2, ValueType::DOUBLE, mr);
-    sz.doubleDataMut()[0] = keel::as<keel::f64>(H);
-    sz.doubleDataMut()[1] = keel::as<keel::f64>(W);
-    el.put(keel::String::from("ImageSize"), keel::move(sz));
-    el.put(keel::String::from("NumObjects"), Value::scalar(keel::as<keel::f64>(K), mr));
+    cc.setField(0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
 
     const keel::usize ku = keel::as<keel::usize>(K);
     Value pixList = Value::cell(1, ku, mr);
@@ -236,7 +270,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         });
         stem::image::bw_runs_scatter_linear_1based(rres.runs.as_ref(), H, ptrs.as_mut_ref());
     }
-    el.put(keel::String::from("PixelIdxList"), keel::move(pixList));
+    cc.setField(0u, "PixelIdxList", keel::move(pixList));
     return cc;
 }
 
@@ -247,11 +281,12 @@ namespace {
 Value labelmatrixCore(const Value &CC, keel::Allocator *mr)
 {
     const CCInfo info = checkLabelmatrixArgs(CC);
-    const keel::usize H = info.H, W = info.W, K = info.K;
+    const keel::usize H = info.H, W = info.W, D = info.D, K = info.K;
+    const Dims outDims = info.is3d ? Dims(H, W, D) : Dims(H, W);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value L;
     auto fillLabels = [&]<class T>(T *, ValueType vt) {
-        L = Value::matrix(H, W, vt, mr);
+        L = Value::forDims(outDims, vt, mr);
         keel::MutArrayRef<T> dst = L.asMutArrayRef<T>();
         keel::usize k = 0u;
         if (!dst.empty() && K > 0u) {
@@ -272,9 +307,10 @@ Value cc2bwCore(const Value &CC, const Value &objects_to_keep, keel::Allocator *
 {
     keel::Array<keel::u8> keep;
     const CCInfo info = checkCc2bwArgs(CC, objects_to_keep, keep);
-    const keel::usize H = info.H, W = info.W, K = info.K;
-    Value BW = Value::matrix(H, W, ValueType::LOGICAL, mr);
-    keel::MutArrayRef<keel::u8> bd(BW.logicalDataMut(), H * W);
+    const keel::usize H = info.H, W = info.W, D = info.D, K = info.K;
+    const Dims outDims = info.is3d ? Dims(H, W, D) : Dims(H, W);
+    Value BW = Value::forDims(outDims, ValueType::LOGICAL, mr);
+    keel::MutArrayRef<keel::u8> bd(BW.logicalDataMut(), H * W * D);
     if (!bd.empty()) {
         keel::zero(bd);
     }
@@ -292,41 +328,66 @@ Value cc2bwCore(const Value &CC, const Value &objects_to_keep, keel::Allocator *
 
 Value bwareaCore(const Value &BW, keel::Allocator *mr)
 {
+    internal::requireImageClass(BW, "bwarea", "BW", 1, internal::ImgClasses::AnyNumericReal);
+    if (BW.dims().is3D())
+        throw Error("bwarea: BW must be a 2-D image", 0, 0, "bwarea", "", "numkit:bwarea:dim");
+    const keel::usize H = BW.dims().rows();
+    const keel::usize W = BW.dims().cols();
+    if (H == 0u || W == 0u) return Value::scalar(0.0, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::usize area_cnt = stem::image::count_nonzero_u8(BW.viewLogicalBytes(scratch));
-    return Value::scalar(keel::as<keel::f64>(area_cnt), mr);
+    const auto areaRes = stem::image::bwarea_2d(
+        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W));
+    return Value::scalar(areaRes.value_or(0.0), mr);
 }
 
 Value bwperimCore(const Value &BW, keel::i32 conn, keel::Allocator *mr)
 {
     checkBwperimArgs(BW);
+    const bool is3d = BW.dims().is3D();
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
-    Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
-    if (H == 0 || W == 0) return out;
+    const keel::usize D = is3d ? BW.dims().pages() : 1u;
+    const keel::usize N = BW.numel();
+    Value out = Value::forDims(BW.dims(), ValueType::LOGICAL, mr);
+    if (N == 0u) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::bwperim_2d(
-        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), conn,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W));
+    if (is3d) {
+        keel::discard(stem::image::bwperim_3d(
+            keel::VolRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W, D), conn,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D)));
+    } else {
+        keel::discard(stem::image::bwperim_2d(
+            keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), conn,
+            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W)));
+    }
     return out;
 }
 
 Value bwareaopenCore(const Value &BW, keel::i32 P, keel::i32 conn, keel::Allocator *mr)
 {
     checkBwareaopenArgs(BW);
+    const bool is3d = BW.dims().is3D();
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
-    Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
-    if (H == 0 || W == 0) return out;
+    const keel::usize D = is3d ? BW.dims().pages() : 1u;
+    const keel::usize N = BW.numel();
+    Value out = Value::forDims(BW.dims(), ValueType::LOGICAL, mr);
+    if (N == 0u) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::bwareaopen_2d(
-        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), P, conn,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
+    if (is3d) {
+        keel::discard(stem::image::bwareaopen_3d(
+            keel::VolRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W, D), P, conn,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D), mr));
+    } else {
+        keel::discard(stem::image::bwareaopen_2d(
+            keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), P, conn,
+            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W), mr));
+    }
     return out;
 }
 
-Value bwboundariesCore(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *Nout,
-                       keel::Allocator *mr)
+Value bwboundariesCore(const Value &BW, keel::i32 conn, bool includeHoles,
+                       Value *Lout, keel::i32 *Nout, Value *Aout, keel::Allocator *mr)
 {
     checkBwboundariesArgs(BW);
     const keel::usize H = BW.dims().rows();
@@ -335,21 +396,32 @@ Value bwboundariesCore(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto fg = BW.viewLogicalBytes(scratch);
     keel::Array<keel::i32> L(N, 0, mr);
-    stem::image::BoundariesResult bres(mr);
+    stem::image::BoundariesHolesResult bres(mr);
     if (N > 0) {
-        auto r = stem::image::bwboundaries_2d(
-            keel::MatRef<keel::u8>(fg, H, W), conn,
+        auto r = stem::image::bwboundaries_holes_2d(
+            keel::MatRef<keel::u8>(fg, H, W), conn, includeHoles,
             keel::MutMatRef<keel::i32>(L.as_mut_ref(), H, W), mr);
         if (r.is_ok()) bres = keel::move(*r);
     }
-    const keel::i32 K = bres.num_labels;
+    const keel::i32 totalB = bres.num_objects + bres.num_holes;
 
-    if (Nout) *Nout = K;
-    if (Lout) {
-        *Lout = numkit::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
+    if (Nout) *Nout = bres.num_objects;
+    if (Lout) *Lout = numkit::fromBufferDouble(Dims(H, W), L.as_ref(), mr);
+    if (Aout) {
+        const keel::usize E = bres.adj_children_1based.size();
+        const keel::f64 M = keel::as<keel::f64>(totalB);
+        Value rVec = Value::fromBuffer(Dims(E, 1u), bres.adj_children_1based.as_ref(), ValueType::DOUBLE, scratch.allocator());
+        Value cVec = Value::fromBuffer(Dims(E, 1u), bres.adj_parents_1based.as_ref(), ValueType::DOUBLE, scratch.allocator());
+        Value vVec = Value::matrix(E, 1u, ValueType::LOGICAL, scratch.allocator());
+        if (E > 0u) {
+            keel::fill(keel::MutArrayRef<keel::u8>(vVec.logicalDataMut(), E), keel::u8{1u});
+        }
+        const Value spArgs[5] = {keel::move(rVec), keel::move(cVec), keel::move(vVec),
+                                 Value::scalar(M, mr), Value::scalar(M, mr)};
+        *Aout = numkit::sparse(keel::ArrayRef<Value>(spArgs, 5u), mr);
     }
 
-    return Value::cellFromGrid(keel::as<keel::usize>(K), 1u, mr, [&](keel::usize k, keel::usize) -> Value {
+    return Value::cellFromGrid(keel::as<keel::usize>(totalB), 1u, mr, [&](keel::usize k, keel::usize) -> Value {
         const keel::usize beg = bres.offsets[k];
         const keel::usize P = bres.offsets[k + 1] - beg;
         Value m = Value::matrix(P, 2, ValueType::DOUBLE, mr);
@@ -361,9 +433,18 @@ Value bwboundariesCore(const Value &BW, keel::i32 conn, Value *Lout, keel::i32 *
     });
 }
 
-Value regionpropsCore(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn,
+Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> propsIn,
                       const Value &intensity, keel::Allocator *mr)
 {
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    Value BW_or_L = BW_or_L_in;
+    bool fromCC = false;
+    if (BW_or_L_in.isStruct()) {
+        const CCInfo info = parse_cc(BW_or_L_in, "regionprops");
+        if (info.K == 0u) return Value::structArray(0, 1, mr);
+        BW_or_L = labelmatrixCore(BW_or_L_in, scratch.allocator());
+        fromCC = true;
+    }
     checkRegionpropsArgs(BW_or_L, propsIn);
     const bool haveI = !intensity.isEmpty() && intensity.numel() > 0;
     const keel::usize H = BW_or_L.dims().rows();
@@ -376,26 +457,29 @@ Value regionpropsCore(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn
         });
     };
 
-    const bool basic    = propsIn.empty() || contains("basic");
-    const bool wantAll  = contains("all");
-    const bool wArea    = basic || wantAll || contains("Area");
-    const bool wCent    = basic || wantAll || contains("Centroid");
-    const bool wBbox    = basic || wantAll || contains("BoundingBox");
-    const bool wMajor   = wantAll || contains("MajorAxisLength");
-    const bool wMinor   = wantAll || contains("MinorAxisLength");
-    const bool wEcc     = wantAll || contains("Eccentricity");
-    const bool wOrient  = wantAll || contains("Orientation");
-    const bool wEquivD  = wantAll || contains("EquivDiameter");
-    const bool wExtent  = wantAll || contains("Extent");
-    const bool wPerim   = wantAll || contains("Perimeter");
-    const bool wEllipse = wMajor || wMinor || wEcc || wOrient;
-    const bool wPixIdx  = wantAll || contains("PixelIdxList");
-    const bool wPixList = wantAll || contains("PixelList");
-    const bool wMeanI   = haveI && (wantAll || contains("MeanIntensity"));
-    const bool wMaxI    = haveI && (wantAll || contains("MaxIntensity"));
-    const bool wMinI    = haveI && (wantAll || contains("MinIntensity"));
-    const bool wWCent   = haveI && (wantAll || contains("WeightedCentroid"));
-    const bool wPixVal  = haveI && (wantAll || contains("PixelValues"));
+    const bool basic       = propsIn.empty() || contains("basic");
+    const bool wantAll     = contains("all");
+    const bool wArea       = basic || wantAll || contains("Area");
+    const bool wCent       = basic || wantAll || contains("Centroid");
+    const bool wBbox       = basic || wantAll || contains("BoundingBox");
+    const bool wMajor      = wantAll || contains("MajorAxisLength");
+    const bool wMinor      = wantAll || contains("MinorAxisLength");
+    const bool wEcc        = wantAll || contains("Eccentricity");
+    const bool wOrient     = wantAll || contains("Orientation");
+    const bool wFilledArea = wantAll || contains("FilledArea");
+    const bool wEuler      = wantAll || contains("EulerNumber");
+    const bool wEquivD     = wantAll || contains("EquivDiameter");
+    const bool wExtent     = wantAll || contains("Extent");
+    const bool wPerim      = wantAll || contains("Perimeter");
+    const bool wEllipse    = wMajor || wMinor || wEcc || wOrient;
+    const bool wTopo       = wFilledArea || wEuler;
+    const bool wPixIdx     = wantAll || contains("PixelIdxList");
+    const bool wPixList    = wantAll || contains("PixelList");
+    const bool wMeanI      = haveI && (wantAll || contains("MeanIntensity"));
+    const bool wMaxI       = haveI && (wantAll || contains("MaxIntensity"));
+    const bool wMinI       = haveI && (wantAll || contains("MinIntensity"));
+    const bool wWCent      = haveI && (wantAll || contains("WeightedCentroid"));
+    const bool wPixVal     = haveI && (wantAll || contains("PixelValues"));
     const bool needIntensity = wMeanI || wMaxI || wMinI || wWCent || wPixVal;
     const bool needPixels = wPixIdx || wPixList || needIntensity;
 
@@ -406,9 +490,10 @@ Value regionpropsCore(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn
     stem::image::RegionPropFlags flags = stem::image::RegionPropFlags::Basic;
     if (wEllipse) flags = flags | stem::image::RegionPropFlags::Ellipse;
     if (wPerim)   flags = flags | stem::image::RegionPropFlags::Perimeter;
+    if (wTopo)    flags = flags | stem::image::RegionPropFlags::Topology;
 
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const bool looksLabelled = !BW_or_L.isLogical() && stem::image::has_label_gt_one(BW_or_L.viewDouble(scratch));
+    const bool looksLabelled = fromCC ||
+        (!BW_or_L.isLogical() && stem::image::has_label_gt_one(BW_or_L.viewDouble(scratch)));
 
     keel::Array<stem::image::RegionProps2D> props(mr);
     keel::Array<stem::image::BwColumnRun> runs(mr);
@@ -512,16 +597,15 @@ Value regionpropsCore(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn
     }
 
     keel::for_each(kIdxs.as_ref(), [&](keel::usize idx) {
-        auto &el = sa.structArrayElem(idx);
         const auto &p = props[idx];
         const keel::usize P = keel::as<keel::usize>(p.area);
         if (wArea)
-            el.put(keel::String::from("Area"), Value::scalar(keel::as<keel::f64>(p.area), mr));
+            sa.setField(idx, "Area", Value::scalar(keel::as<keel::f64>(p.area), mr));
         if (wCent) {
             Value cn = Value::matrix(1, 2, ValueType::DOUBLE, mr);
             cn.doubleDataMut()[0] = (p.area > 0) ? (p.centroid_x + 1.0) : 0.0;
             cn.doubleDataMut()[1] = (p.area > 0) ? (p.centroid_y + 1.0) : 0.0;
-            el.put(keel::String::from("Centroid"), keel::move(cn));
+            sa.setField(idx, "Centroid", keel::move(cn));
         }
         if (wBbox) {
             Value bb = Value::matrix(1, 4, ValueType::DOUBLE, mr);
@@ -529,34 +613,46 @@ Value regionpropsCore(const Value &BW_or_L, keel::ArrayRef<keel::String> propsIn
             bb.doubleDataMut()[1] = keel::as<keel::f64>(p.min_row) + 0.5;
             bb.doubleDataMut()[2] = keel::as<keel::f64>(p.max_col - p.min_col + 1);
             bb.doubleDataMut()[3] = keel::as<keel::f64>(p.max_row - p.min_row + 1);
-            el.put(keel::String::from("BoundingBox"), keel::move(bb));
+            sa.setField(idx, "BoundingBox", keel::move(bb));
         }
-        if (wEquivD) el.put(keel::String::from("EquivDiameter"), Value::scalar(p.equiv_diameter, mr));
-        if (wExtent) el.put(keel::String::from("Extent"), Value::scalar(p.extent, mr));
-        if (wPerim)  el.put(keel::String::from("Perimeter"), Value::scalar(p.perimeter, mr));
-        if (wMajor)  el.put(keel::String::from("MajorAxisLength"), Value::scalar(p.major_axis_length, mr));
-        if (wMinor)  el.put(keel::String::from("MinorAxisLength"), Value::scalar(p.minor_axis_length, mr));
-        if (wEcc)    el.put(keel::String::from("Eccentricity"), Value::scalar(p.eccentricity, mr));
-        if (wOrient) el.put(keel::String::from("Orientation"), Value::scalar(p.orientation_deg, mr));
+        if (wMajor)      sa.setField(idx, "MajorAxisLength", Value::scalar(p.major_axis_length, mr));
+        if (wMinor)      sa.setField(idx, "MinorAxisLength", Value::scalar(p.minor_axis_length, mr));
+        if (wEcc)        sa.setField(idx, "Eccentricity", Value::scalar(p.eccentricity, mr));
+        if (wOrient)     sa.setField(idx, "Orientation", Value::scalar(p.orientation_deg, mr));
+        if (wFilledArea) sa.setField(idx, "FilledArea", Value::scalar(keel::as<keel::f64>(p.filled_area), mr));
+        if (wEuler)      sa.setField(idx, "EulerNumber", Value::scalar(p.euler_number, mr));
+        if (wEquivD)     sa.setField(idx, "EquivDiameter", Value::scalar(p.equiv_diameter, mr));
+        if (wExtent)     sa.setField(idx, "Extent", Value::scalar(p.extent, mr));
+        if (wPerim)      sa.setField(idx, "Perimeter", Value::scalar(p.perimeter, mr));
 
         if (needPixels) {
-            if (wPixIdx)
-                el.put(keel::String::from("PixelIdxList"), keel::move(pixIdxVals[idx]));
-            if (wPixList)
-                el.put(keel::String::from("PixelList"), keel::move(pixListVals[idx]));
+            if (wPixIdx)  sa.setField(idx, "PixelIdxList", keel::move(pixIdxVals[idx]));
+            if (wPixList) sa.setField(idx, "PixelList", keel::move(pixListVals[idx]));
             if (needIntensity) {
                 const auto &acc = iStats[idx];
-                if (wMeanI) el.put(keel::String::from("MeanIntensity"),
-                                   Value::scalar(P ? acc.sum_i / keel::as<keel::f64>(P) : 0.0, mr));
-                if (wMaxI)  el.put(keel::String::from("MaxIntensity"), Value::scalar(acc.max_i, mr));
-                if (wMinI)  el.put(keel::String::from("MinIntensity"), Value::scalar(acc.min_i, mr));
                 if (wWCent) {
                     Value wc = Value::matrix(1, 2, ValueType::DOUBLE, mr);
                     wc.doubleDataMut()[0] = (acc.sum_i != 0.0) ? acc.sum_ix / acc.sum_i : 0.0;
                     wc.doubleDataMut()[1] = (acc.sum_i != 0.0) ? acc.sum_iy / acc.sum_i : 0.0;
-                    el.put(keel::String::from("WeightedCentroid"), keel::move(wc));
+                    sa.setField(idx, "WeightedCentroid", keel::move(wc));
                 }
-                if (wPixVal) el.put(keel::String::from("PixelValues"), keel::move(pixValVals[idx]));
+                if (wMeanI) sa.setField(idx, "MeanIntensity",
+                                        Value::scalar(P ? acc.sum_i / keel::as<keel::f64>(P) : 0.0, mr));
+                if (wMinI)  sa.setField(idx, "MinIntensity",
+                    (intensity.type() == ValueType::DOUBLE)
+                        ? Value::scalar(acc.min_i, mr)
+                        : detail::fromDoubleBufferWideClass(
+                              Dims(1, 1), keel::ArrayRef<keel::f64>(&acc.min_i, 1u), intensity.type(), mr));
+                if (wMaxI)  sa.setField(idx, "MaxIntensity",
+                    (intensity.type() == ValueType::DOUBLE)
+                        ? Value::scalar(acc.max_i, mr)
+                        : detail::fromDoubleBufferWideClass(
+                              Dims(1, 1), keel::ArrayRef<keel::f64>(&acc.max_i, 1u), intensity.type(), mr));
+                if (wPixVal) sa.setField(idx, "PixelValues",
+                    (intensity.type() == ValueType::DOUBLE)
+                        ? keel::move(pixValVals[idx])
+                        : detail::fromDoubleBufferWideClass(
+                              Dims(P, 1), pixValVals[idx].asArrayRef<keel::f64>(), intensity.type(), mr));
             }
         }
     });
@@ -567,42 +663,59 @@ Value bwdistCore(const Value &BW, stem::image::DistanceMetric metric,
                  keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     checkBwdistArgs(BW);
+    const bool is3d = BW.dims().is3D();
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
-    const ValueType distType = (metric == stem::image::DistanceMetric::Euclidean)
-        ? ValueType::SINGLE : ValueType::DOUBLE;
+    const keel::usize D = is3d ? BW.dims().pages() : 1u;
+    const keel::usize N = BW.numel();
 
-    if (H == 0u || W == 0u) {
-        if (outs.size() >= 2u) outs[1] = Value::matrix(H, W, ValueType::UINT32, mr);
-        return Value::matrix(H, W, distType, mr);
+    if (N == 0u) {
+        if (outs.size() >= 2u) outs[1] = Value::forDims(BW.dims(), ValueType::UINT32, mr);
+        return Value::forDims(BW.dims(), ValueType::SINGLE, mr);
     }
+
+    if (is3d && metric != stem::image::DistanceMetric::Euclidean)
+        throw Error("bwdist: 3-D inputs only support 'euclidean' metric",
+                    0, 0, "bwdist", "", "numkit:bwdist:badMetric3d");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto fg = BW.viewLogicalBytes(scratch);
-    const keel::MatRef<keel::u8> fgMat(fg, H, W);
+    keel::Array<keel::f64> dist(N, 0.0, scratch.allocator());
 
-    Value distOut;
+    if (is3d) {
+        const keel::VolRef<keel::u8> fgVol(fg, H, W, D);
+        keel::discard(stem::image::bwdist_euclidean_3d(
+            fgVol, keel::MutVolRef<keel::f64>(dist.as_mut_ref(), H, W, D), scratch.allocator()));
+        if (outs.size() >= 2u) {
+            Value idxOut = Value::forDims(BW.dims(), ValueType::UINT32, mr);
+            keel::discard(stem::image::bwdist_idx_3d(
+                fgVol, keel::MutVolRef<keel::u32>(idxOut.asMutArrayRef<keel::u32>(), H, W, D),
+                scratch.allocator()));
+            outs[1] = keel::move(idxOut);
+        }
+        return Value::fromBuffer(BW.dims(), dist.as_ref(), ValueType::SINGLE, mr);
+    }
+
+    const keel::MatRef<keel::u8> fgMat(fg, H, W);
     if (metric == stem::image::DistanceMetric::Euclidean) {
-        keel::Array<keel::f64> dist(H * W, 0.0, scratch.allocator());
-        (void)stem::image::bwdist_euclidean_2d(
-            fgMat, keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator());
-        distOut = Value::fromBuffer(Dims(H, W), dist.as_ref(), ValueType::SINGLE, mr);
+        keel::discard(stem::image::bwdist_euclidean_2d(
+            fgMat, keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator()));
     } else {
         const auto cm = (metric == stem::image::DistanceMetric::Cityblock)
             ? stem::image::ChamferMetric::Cityblock
             : (metric == stem::image::DistanceMetric::Chessboard)
                 ? stem::image::ChamferMetric::Chessboard
                 : stem::image::ChamferMetric::QuasiEuclidean;
-        distOut = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        (void)stem::image::bwdist_chamfer_2d(
-            fgMat, cm, keel::MutMatRef<keel::f64>(distOut.asMutArrayRef<keel::f64>(), H, W));
+        keel::discard(stem::image::bwdist_chamfer_2d(
+            fgMat, cm, keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W)));
     }
+    Value distOut = Value::fromBuffer(Dims(H, W), dist.as_ref(), ValueType::SINGLE, mr);
 
     if (outs.size() >= 2u) {
         Value idxOut = Value::matrix(H, W, ValueType::UINT32, mr);
-        (void)stem::image::bwdist_idx_2d(
+        keel::discard(stem::image::bwdist_idx_2d(
             fgMat, metric, keel::MutMatRef<keel::u32>(idxOut.asMutArrayRef<keel::u32>(), H, W),
-            scratch.allocator());
+            scratch.allocator()));
         outs[1] = keel::move(idxOut);
     }
     return distOut;
@@ -659,14 +772,16 @@ Value bwareafiltCore(const Value &BW, keel::f64 lo, keel::f64 hi, keel::usize n_
                      bool keep_largest, keel::i32 conn, keel::Allocator *mr)
 {
     checkBwareafiltArgs(BW);
+    if (BW.dims().is3D())
+        throw Error("bwareafilt: BW must be a 2-D image", 0, 0, "bwareafilt", "", "numkit:bwareafilt:dim");
     const keel::usize H = BW.dims().rows();
     const keel::usize W = BW.dims().cols();
     Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
     if (H == 0 || W == 0) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::bwareafilt_2d(
+    keel::discard(stem::image::bwareafilt_2d(
         keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), lo, hi, n_keep, keep_largest, conn,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr));
     return out;
 }
 
@@ -689,9 +804,9 @@ bwselectCore(const Value &BW, const Value &cols, const Value &rows, keel::i32 co
         stem::image::coords_1based_to_0based_i32(rows.viewDouble(scratch).slice(0u, nSeed), srows.as_mut_ref());
     }
     const auto fg = BW.viewLogicalBytes(scratch);
-    (void)stem::image::bwselect_2d(
+    keel::discard(stem::image::bwselect_2d(
         keel::MatRef<keel::u8>(fg, H, W), srows.as_ref(), scols.as_ref(), conn,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr);
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W), mr));
 
     keel::Array<keel::f64> idx_v(mr);
     stem::image::nonzero_indices_1based(keel::ArrayRef<keel::u8>(out.logicalData(), H * W), idx_v);
@@ -717,8 +832,11 @@ Value bweulerCore(const Value &BW, keel::i32 conn, keel::Allocator *mr)
 
 void bwlabel(const Value &BW, const Value &connVal, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    const keel::i32 conn = (!connVal.isUnset() && !connVal.isEmpty())
-                               ? keel::as<keel::i32>(connVal.toScalar()) : 8;
+    keel::i32 conn = 8;
+    if (!connVal.isUnset() && !connVal.isEmpty()) {
+        const keel::f64 raw = argcheck::expectedReal(connVal, 2, "conn", "bwlabel");
+        conn = argcheck::expectedOneOf(raw, {4, 8}, 2, "conn", "bwlabel");
+    }
     auto [L, n] = bwlabelCore(BW, conn, mr);
     if (!outs.empty()) outs[0] = keel::move(L);
     if (outs.size() >= 2u) outs[1] = keel::move(n);
@@ -735,8 +853,14 @@ void bwlabeln(const Value &BW, const Value &connVal, keel::MutArrayRef<Value> ou
 
 Value bwconncomp(const Value &BW, const Value &connVal, keel::Allocator *mr)
 {
-    const keel::i32 conn = (!connVal.isUnset() && !connVal.isEmpty())
-                               ? keel::as<keel::i32>(connVal.toScalar()) : 8;
+    const bool is3d = BW.dims().is3D();
+    keel::i32 conn = is3d ? 26 : 8;
+    if (!connVal.isUnset() && !connVal.isEmpty()) {
+        const keel::f64 raw = argcheck::expectedReal(connVal, 2, "conn", "bwconncomp");
+        conn = is3d
+            ? argcheck::expectedOneOf(raw, {6, 18, 26}, 2, "conn", "bwconncomp")
+            : argcheck::expectedOneOf(raw, {4, 8}, 2, "conn", "bwconncomp");
+    }
     return detail::bwconncomp(BW, conn, mr);
 }
 
@@ -767,33 +891,65 @@ Value bwarea(const Value &BW, keel::Allocator *mr)
 
 Value bwperim(const Value &BW, const Value &connVal, keel::Allocator *mr)
 {
-    const keel::i32 conn = (!connVal.isUnset() && !connVal.isEmpty())
-                               ? keel::as<keel::i32>(connVal.toScalar()) : 8;
+    const bool is3d = BW.dims().is3D();
+    keel::i32 conn = is3d ? 6 : 4;
+    if (!connVal.isUnset() && !connVal.isEmpty()) {
+        const keel::f64 raw = argcheck::expectedReal(connVal, 2, "conn", "bwperim");
+        conn = is3d
+            ? argcheck::expectedOneOf(raw, {6, 18, 26}, 2, "conn", "bwperim")
+            : argcheck::expectedOneOf(raw, {4, 8}, 2, "conn", "bwperim");
+    }
     return bwperimCore(BW, conn, mr);
 }
 
 Value bwareaopen(const Value &BW, const Value &pVal, const Value &connVal, keel::Allocator *mr)
 {
-    const keel::i32 P = keel::as<keel::i32>(pVal.toScalar());
-    const keel::i32 conn = (!connVal.isUnset() && !connVal.isEmpty())
-                               ? keel::as<keel::i32>(connVal.toScalar()) : 8;
+    const keel::f64 pReal = argcheck::expectedReal(pVal, 2, "P", "bwareaopen");
+    argcheck::expectedNonNegative(pReal, 2, "P", "bwareaopen");
+    const keel::i32 P = argcheck::expectedInteger(pReal, 2, "P", "bwareaopen");
+    const bool is3d = BW.dims().is3D();
+    keel::i32 conn = is3d ? 26 : 8;
+    if (!connVal.isUnset() && !connVal.isEmpty()) {
+        const keel::f64 raw = argcheck::expectedReal(connVal, 3, "conn", "bwareaopen");
+        conn = is3d
+            ? argcheck::expectedOneOf(raw, {6, 18, 26}, 3, "conn", "bwareaopen")
+            : argcheck::expectedOneOf(raw, {4, 8}, 3, "conn", "bwareaopen");
+    }
     return bwareaopenCore(BW, P, conn, mr);
 }
 
-void bwboundaries(const Value &BW, const Value &connOrOpt, const Value &/*opt3*/,
+void bwboundaries(const Value &BW, const Value &connOrOpt, const Value &opt3,
                   keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     keel::i32 conn = 8;
-    if (!connOrOpt.isUnset() && !connOrOpt.isEmpty() && !connOrOpt.isText())
-        conn = keel::as<keel::i32>(connOrOpt.toScalar());
-    Value L;
+    bool includeHoles = true;
+    auto parseOpt = [&](const Value &v, keel::i32 pos) {
+        if (v.isUnset() || v.isEmpty()) return;
+        if (v.isText()) {
+            const keel::String s = v.toString();
+            if (s.equals_ignore_ascii_case("holes")) includeHoles = true;
+            else if (s.equals_ignore_ascii_case("noholes")) includeHoles = false;
+            else throw Error(keel::format("bwboundaries: unknown option '{}'", s),
+                             0, 0, "bwboundaries", "", "numkit:bwboundaries:badOpt");
+        } else {
+            conn = argcheck::expectedOneOf(
+                argcheck::expectedReal(v, pos, "conn", "bwboundaries"),
+                {4, 8}, pos, "conn", "bwboundaries");
+        }
+    };
+    parseOpt(connOrOpt, 2);
+    parseOpt(opt3, 3);
+
+    Value L, A;
     keel::i32 N = 0;
-    Value B = bwboundariesCore(BW, conn,
+    Value B = bwboundariesCore(BW, conn, includeHoles,
                                (outs.size() >= 2u) ? &L : nullptr,
-                               (outs.size() >= 3u) ? &N : nullptr, mr);
+                               (outs.size() >= 3u) ? &N : nullptr,
+                               (outs.size() >= 4u) ? &A : nullptr, mr);
     if (!outs.empty()) outs[0] = keel::move(B);
     if (outs.size() >= 2u) outs[1] = keel::move(L);
     if (outs.size() >= 3u) outs[2] = Value::scalar(keel::as<keel::f64>(N), mr);
+    if (outs.size() >= 4u) outs[3] = keel::move(A);
 }
 
 Value regionprops(const Value &BW_or_L, keel::ArrayRef<Value> opts, keel::Allocator *mr)

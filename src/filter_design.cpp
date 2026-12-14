@@ -12,8 +12,11 @@
 #include <keel/memory.h>
 #include <keel/string.h>
 #include <numkit/image.hpp>
-
+#include "image_internal.hpp"
+#include <numkit/value/arg_parser.hpp>
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 
 
@@ -83,19 +86,19 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
     if (typeStr == "average") {
         const Size3 s = parseHsize(a1);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
-        (void)stem::image::fspecial3_average(
+        keel::discard(stem::image::fspecial3_average(
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
-                                       s.H, s.W, s.P));
+                                       s.H, s.W, s.P)));
         return out;
     }
     if (typeStr == "gaussian") {
         const Size3 s = parseHsize(a1);
         const Sig3 sg = parseSigma3(a2, 1.0);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
-        (void)stem::image::fspecial3_gaussian(
+        keel::discard(stem::image::fspecial3_gaussian(
             sg.sx, sg.sy, sg.sz,
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
-                                       s.H, s.W, s.P));
+                                       s.H, s.W, s.P)));
         return out;
     }
     if (typeStr == "ellipsoid") {
@@ -125,8 +128,8 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
             throw Error("fspecial3: GAMMA1 + GAMMA2 should be less than or equal to 1 and greater than 0.",
                         0, 0, "fspecial3", "", "numkit:fspecial3:BadGamma");
         Value out = Value::matrix3d(3, 3, 3, ValueType::DOUBLE, mr);
-        (void)stem::image::fspecial3_laplacian(
-            g1, g2, keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u));
+        keel::discard(stem::image::fspecial3_laplacian(
+            g1, g2, keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u)));
         return out;
     }
     if (typeStr == "log") {
@@ -134,11 +137,11 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
         const Sig3 sg = parseSigma3(a2, 1.0);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
-        (void)stem::image::fspecial3_log(
+        keel::discard(stem::image::fspecial3_log(
             sg.sx, sg.sy, sg.sz,
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
                                        s.H, s.W, s.P),
-            scratch.allocator());
+            scratch.allocator()));
         return out;
     }
     if (typeStr == "sobel" || typeStr == "prewitt") {
@@ -152,19 +155,140 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
         else throw Error("fspecial3: direction must be 'X', 'Y', or 'Z'",
                          0, 0, "fspecial3", "", "numkit:fspecial3:BadDir");
         Value out = Value::matrix3d(3, 3, 3, ValueType::DOUBLE, mr);
-        (void)stem::image::fspecial3_gradient(
+        keel::discard(stem::image::fspecial3_gradient(
             typeStr == "sobel", axis,
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u));
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u)));
         return out;
     }
     throw Error(keel::format("fspecial3: unsupported type '{}'", typeStr),
                 0, 0, "fspecial3", "", "numkit:fspecial3:BadType");
 }
 
-Value gabor(keel::ArrayRef<Value> /*opts*/, keel::Allocator * /*mr*/)
+Value gabor(keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    throw Error("gabor filter bank object (OOP) is not yet implemented — use imgaborfilt(A, wavelength, orientation) for single-filter Gabor filtering.",
-                0, 0, "gabor", "", "numkit:gabor:NotImpl");
+    argcheck::checkNargin(opts.size(), 2u, 6u, "gabor");
+    const Value &wlVal = opts[0];
+    const Value &oriVal = opts[1];
+    if (!wlVal.isNumeric() || wlVal.isComplex() || wlVal.isEmpty())
+        throw Error("gabor: wavelength must be a nonempty real numeric vector >= 2",
+                    0, 0, "gabor", "", "numkit:gabor:wavelength");
+    if (!oriVal.isNumeric() || oriVal.isComplex() || oriVal.isEmpty())
+        throw Error("gabor: orientation must be a nonempty real numeric vector",
+                    0, 0, "gabor", "", "numkit:gabor:orientation");
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto wlArr = wlVal.viewDouble(scratch);
+    const auto oriArr = oriVal.viewDouble(scratch);
+    if (!keel::all_of(wlArr, [](keel::f64 w) { return keel::is_finite(w) && w >= 2.0; }))
+        throw Error("gabor: wavelength values must be finite and >= 2",
+                    0, 0, "gabor", "", "numkit:gabor:wavelength");
+    if (!keel::all_of(oriArr, [](keel::f64 o) { return keel::is_finite(o); }))
+        throw Error("gabor: orientation values must be finite",
+                    0, 0, "gabor", "", "numkit:gabor:orientation");
+
+    keel::f64 sfb = 1.0;
+    keel::f64 aspect = 0.5;
+    if (opts.size() > 2u) {
+        argcheck::ArgParser ap(opts.slice(2u), "gabor", 3);
+        ap.forEachRawNvPair([&](keel::StringRef name, const Value &val) {
+            if (name.equals_ignore_ascii_case("spatialfrequencybandwidth")) {
+                if (!val.isNumeric() || val.isComplex() || !val.isScalar())
+                    throw Error("gabor: SpatialFrequencyBandwidth must be a positive scalar",
+                                0, 0, "gabor", "", "numkit:gabor:sfb");
+                sfb = val.toScalar();
+                if (!keel::is_finite(sfb) || !(sfb > 0.0))
+                    throw Error("gabor: SpatialFrequencyBandwidth must be positive finite",
+                                0, 0, "gabor", "", "numkit:gabor:sfb");
+            } else if (name.equals_ignore_ascii_case("spatialaspectratio")) {
+                if (!val.isNumeric() || val.isComplex() || !val.isScalar())
+                    throw Error("gabor: SpatialAspectRatio must be a positive scalar",
+                                0, 0, "gabor", "", "numkit:gabor:aspect");
+                aspect = val.toScalar();
+                if (!keel::is_finite(aspect) || !(aspect > 0.0))
+                    throw Error("gabor: SpatialAspectRatio must be positive finite",
+                                0, 0, "gabor", "", "numkit:gabor:aspect");
+            } else {
+                throw Error(keel::format("gabor: unknown option '{}'", name),
+                            0, 0, "gabor", "", "numkit:gabor:unknownNv");
+            }
+        }, "badNv", "badNv");
+    }
+
+    keel::Allocator *objAlloc = mr ? mr : keel::default_allocator();
+    const keel::usize total = wlArr.size() * oriArr.size();
+    keel::Array<keel::Arc<ObjectState>> states(objAlloc);
+    states.reserve(total);
+
+    keel::for_each(oriArr, [&](keel::f64 ori) {
+        keel::for_each(wlArr, [&](keel::f64 wl) {
+            auto st = keel::make_arc_in<ObjectState>(objAlloc, objAlloc);
+            st->className = keel::String("gabor", objAlloc);
+            st->props.put(keel::String("Wavelength", objAlloc), Value::scalar(wl, objAlloc));
+            st->props.put(keel::String("Orientation", objAlloc), Value::scalar(ori, objAlloc));
+            st->props.put(keel::String("SpatialFrequencyBandwidth", objAlloc), Value::scalar(sfb, objAlloc));
+            st->props.put(keel::String("SpatialAspectRatio", objAlloc), Value::scalar(aspect, objAlloc));
+            states.push_back(keel::move(st));
+        });
+    });
+
+    if (states.size() == 1u) {
+        return Value::object("gabor", keel::move(states[0]), /*isHandle=*/false, objAlloc);
+    }
+    return Value::objectArray("gabor", Dims(1u, total), keel::move(states), /*isHandle=*/false, objAlloc);
 }
+
+namespace detail {
+
+void registerGaborClass(PluginContext &ctx)
+{
+    keel::Allocator *clsAlloc = ctx.allocator() ? ctx.allocator() : keel::default_allocator();
+    BuiltinClass cls;
+    cls.name = keel::String("gabor", clsAlloc);
+    cls.propNames.push_back(keel::String("Wavelength", clsAlloc));
+    cls.propNames.push_back(keel::String("Orientation", clsAlloc));
+    cls.propNames.push_back(keel::String("SpatialFrequencyBandwidth", clsAlloc));
+    cls.propNames.push_back(keel::String("SpatialAspectRatio", clsAlloc));
+    cls.propNames.push_back(keel::String("SpatialKernel", clsAlloc));
+
+    cls.construct = [](keel::ArrayRef<Value> args, CallContext &c) -> Value {
+        keel::Allocator *a = c.engine ? c.engine->allocator() : keel::default_allocator();
+        return gabor(args, a);
+    };
+    cls.propGet = [](const Value &self, keel::StringRef name, Value &out, CallContext &c) -> bool {
+        if (!self.isObject() || !self.objectStateConst()) return false;
+        const auto &props = self.objectStateConst()->props;
+        const auto it = props.find(name);
+        if (it != props.end()) {
+            out = (*it).value;
+            return true;
+        }
+        if (name == "SpatialKernel") {
+            const auto itWl  = props.find(keel::StringRef("Wavelength"));
+            const auto itOri = props.find(keel::StringRef("Orientation"));
+            const auto itSfb = props.find(keel::StringRef("SpatialFrequencyBandwidth"));
+            const auto itAr  = props.find(keel::StringRef("SpatialAspectRatio"));
+            if (itWl == props.end() || itOri == props.end() || itSfb == props.end() || itAr == props.end()) {
+                return false;
+            }
+            const keel::f64 wl  = (*itWl).value.toScalar();
+            const keel::f64 ori = (*itOri).value.toScalar();
+            const keel::f64 sfb = (*itSfb).value.toScalar();
+            const keel::f64 ar  = (*itAr).value.toScalar();
+            const keel::usize sz = stem::image::gabor_kernel_size(wl, sfb, ar);
+            if (sz == 0u) return false;
+            keel::Allocator *a = c.engine ? c.engine->allocator() : keel::default_allocator();
+            Value ker = Value::matrix(sz, sz, ValueType::COMPLEX, a);
+            keel::discard(stem::image::gabor_spatial_kernel(
+                wl, ori, sfb, ar,
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(ker.complexDataMut(), sz * sz), sz, sz)));
+            out = keel::move(ker);
+            return true;
+        }
+        return false;
+    };
+    ctx.registerClass(keel::move(cls));
+}
+
+} // namespace detail
 
 } // namespace numkit::image

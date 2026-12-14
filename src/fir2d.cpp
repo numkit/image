@@ -84,9 +84,44 @@ void checkFwind2Args(const Value &Hd, const Value &W)
 }
 
 Value fsamp2Compute(const Value &HdIn, const Value &f1, const Value &f2,
-                    keel::ArrayRef<keel::usize> /*siz*/,
-                    keel::Allocator *mr)
+                    const Value &sizVal, keel::Allocator *mr)
 {
+    if (!f1.isEmpty() || !f2.isEmpty()) {
+        internal::requireImageClassAllowComplex(HdIn, "fsamp2", "Hd", 3,
+                                                internal::ImgClasses::FloatIntLog);
+        if (!f1.isNumeric() || f1.isComplex() || !f2.isNumeric() || f2.isComplex())
+            throw Error("fsamp2: f1 and f2 must be real numeric arrays",
+                        0, 0, "fsamp2", "", "numkit:fsamp2:freq");
+        if (f1.numel() == 0u || f1.numel() != f2.numel() || f1.numel() != HdIn.numel())
+            throw Error("fsamp2: f1, f2, and Hd must have the same number of elements",
+                        0, 0, "fsamp2", "", "numkit:fsamp2:sizeMismatch");
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        if (!sizVal.isNumeric() || sizVal.isComplex() || sizVal.numel() != 2u)
+            throw Error("fsamp2: siz must be a 2-element positive integer vector [m n]",
+                        0, 0, "fsamp2", "", "numkit:fsamp2:badSiz");
+        const auto sv = sizVal.viewDouble(scratch);
+        const keel::i32 m_i = argcheck::expectedPositiveInteger(sv[0], 4, "siz", "fsamp2");
+        const keel::i32 n_i = argcheck::expectedPositiveInteger(sv[1], 4, "siz", "fsamp2");
+        const keel::usize mOut = keel::as<keel::usize>(m_i);
+        const keel::usize nOut = keel::as<keel::usize>(n_i);
+
+        Value outC = Value::matrix(mOut, nOut, ValueType::COMPLEX, mr);
+        keel::discard(stem::image::fsamp2_grid(
+            f1.viewDouble(scratch), f2.viewDouble(scratch), HdIn.viewComplex(scratch),
+            mOut, nOut,
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(outC.complexDataMut(), mOut * nOut), mOut, nOut),
+            scratch.allocator()));
+        const auto cbuf = keel::ArrayRef<keel::c64>(outC.complexData(), mOut * nOut);
+        const bool isRealOut = keel::all_of(cbuf, [](keel::c64 z) {
+            return keel::abs(z.imag()) <= 1e-12;
+        });
+        if (!isRealOut) return outC;
+        Value outR = Value::matrix(mOut, nOut, ValueType::DOUBLE, mr);
+        keel::transform(cbuf, [](keel::c64 z) { return z.real(); },
+                        keel::MutArrayRef<keel::f64>(outR.doubleDataMut(), mOut * nOut));
+        return outR;
+    }
+
     Value Hd0 = (HdIn.type() == ValueType::CHAR)
         ? internal::coerceToDoubleImage(HdIn, mr) : Value(HdIn);
     checkFsamp2Args(Hd0, f1, f2);
@@ -97,18 +132,18 @@ Value fsamp2Compute(const Value &HdIn, const Value &f1, const Value &f2,
 
     if (Hd0.isComplex()) {
         Value out = Value::matrix(H, W, ValueType::COMPLEX, mr);
-        (void)stem::image::fsamp2(
+        keel::discard(stem::image::fsamp2(
             Hd0.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), H * W), H, W),
-            scratch.allocator());
+            scratch.allocator()));
         return out;
     }
 
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    (void)stem::image::fsamp2(
+    keel::discard(stem::image::fsamp2(
         Hd0.viewMatDouble(scratch),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
-        scratch.allocator());
+        scratch.allocator()));
     return internal::castResultToClass(
         out,
         Hd0.type() == ValueType::SINGLE ? ValueType::SINGLE : ValueType::DOUBLE,
@@ -193,20 +228,20 @@ Value fwind2Compute(const Value &Hd, const Value &W, keel::Allocator *mr)
 
     if (anyComplex) {
         Value out = Value::matrix(mw, nw, ValueType::COMPLEX, mr);
-        (void)stem::image::fwind2(
+        keel::discard(stem::image::fwind2(
             Hd.viewMatComplex(scratch),
             W.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), mw * nw), mw, nw),
-            scratch.allocator());
+            scratch.allocator()));
         return out;
     }
 
     Value out = Value::matrix(mw, nw, ValueType::DOUBLE, mr);
-    (void)stem::image::fwind2(
+    keel::discard(stem::image::fwind2(
         Hd.viewMatDouble(scratch),
         W.viewMatDouble(scratch),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), mw * nw), mw, nw),
-        scratch.allocator());
+        scratch.allocator()));
     if (Hd.type() == ValueType::SINGLE || W.type() == ValueType::SINGLE)
         return internal::castResultToClass(out, ValueType::SINGLE, mr);
     return out;
@@ -217,10 +252,10 @@ Value fwind2Compute(const Value &Hd, const Value &W, keel::Allocator *mr)
 Value fsamp2(const Value &a1, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
     if (opts.empty()) {
-        return fsamp2Compute(a1, Value::Empty, Value::Empty, {}, mr);
+        return fsamp2Compute(a1, Value::Empty, Value::Empty, Value::Empty, mr);
     }
     if (opts.size() == 3u) {
-        return fsamp2Compute(opts[1], a1, opts[0], {}, mr);
+        return fsamp2Compute(opts[1], a1, opts[0], opts[2], mr);
     }
     throw Error("fsamp2: expected fsamp2(Hd) or fsamp2(f1, f2, Hd, siz)",
                 0, 0, "fsamp2", "", "numkit:fsamp2:nargin");

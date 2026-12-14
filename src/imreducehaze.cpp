@@ -168,12 +168,12 @@ Value imreducehazeCompute(const Value &I, keel::f64 amount,
     keel::Array<keel::f32> t_buf(H * W, 0.0f, scratch.allocator());
     keel::Array<keel::f32> l_buf(P, 0.0f, scratch.allocator());
 
-    (void)stem::image::dehaze(
+    keel::discard(stem::image::dehaze(
         keel::VolRef<keel::f32>(in_buf.as_ref(), H, W, P), opts,
         keel::MutVolRef<keel::f32>(out_buf.as_mut_ref(), H, W, P),
         keel::MutMatRef<keel::f32>(t_buf.as_mut_ref(), H, W),
         l_buf.as_mut_ref(),
-        scratch.allocator());
+        scratch.allocator()));
 
     t_out = Value::fromBuffer(Dims{H, W}, t_buf.as_ref(), ValueType::DOUBLE, mr);
     L_out = Value::fromBuffer(Dims{1, P}, l_buf.as_ref(), ValueType::DOUBLE, mr);

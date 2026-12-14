@@ -106,12 +106,12 @@ Value chromadapt(const Value &A, const Value &illuminant_in,
     const keel::ArrayRef<keel::f64> inRef = (inScale != 1.0) ? in_buf.as_ref() : aRaw;
 
     keel::Array<keel::f64> out_buf(3u * npix, 0.0, scratch.allocator());
-    (void)stem::image::chromadapt_planar(
+    keel::discard(stem::image::chromadapt_planar(
         inRef.slice(0u, npix), inRef.slice(npix, npix), inRef.slice(2u * npix, npix),
         {ill[0], ill[1], ill[2]}, meth, cs,
         keel::MutArrayRef<keel::f64>(out_buf.data(), npix),
         keel::MutArrayRef<keel::f64>(out_buf.data() + npix, npix),
-        keel::MutArrayRef<keel::f64>(out_buf.data() + 2u * npix, npix));
+        keel::MutArrayRef<keel::f64>(out_buf.data() + 2u * npix, npix)));
 
     if (origClass == ValueType::UINT8) {
         stem::image::scale_clamp_f64(out_buf.as_ref(), 255.0, 0.0, 0.0, 255.0, out_buf.as_mut_ref());

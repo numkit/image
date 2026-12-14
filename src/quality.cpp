@@ -77,8 +77,8 @@ void checkSsimArgs(const Value &A, const Value &B) {
     internal::requireImageClass(A, "ssim", "A", 1, internal::ImgClasses::FloatInt);
     internal::requireImageClass(B, "ssim", "B", 2, internal::ImgClasses::FloatInt);
     internal::requireSameClassPair(A, B, "ssim");
-    if (A.numel() != B.numel())
-        throw Error("ssim: A and B must have the same number of elements",
+    if (A.dims() != B.dims())
+        throw Error("ssim: A and ref must have the same size",
                     0, 0, "ssim", "", "numkit:ssim:size");
 }
 
@@ -165,39 +165,144 @@ Value packQualityMapsCell(keel::ArrayRef<Value> qmaps, keel::Allocator *mr)
     return cell;
 }
 
-Value psnrCompute(const Value &A, const Value &B, keel::f64 peak, keel::Allocator *mr) {
+void psnrCompute(const Value &A, const Value &B, const Value &peakval,
+                 keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    if (outs.empty()) return;
     checkPsnrArgs(A, B);
-    if (keel::is_nan(peak)) peak = class_peak(A.type());
-    if (A.numel() == 0) return Value::scalar(keel::Limits<keel::f64>::infinity(), mr);
-    const keel::f64 mse = sum_squared_error(A, B) / keel::f64(A.numel());
-    if (mse == 0.0) return Value::scalar(keel::Limits<keel::f64>::infinity(), mr);
-    const keel::f64 db = 10.0 * keel::log10(peak * peak / mse);
-    return Value::scalar(db, mr);
+    keel::f64 peak = class_peak(A.type());
+    if (!peakval.isUnset() && !peakval.isEmpty()) {
+        if (!peakval.isNumeric() || peakval.isComplex() || peakval.numel() != 1u)
+            throw Error("psnr: PEAKVAL must be a positive real numeric scalar",
+                        0, 0, "psnr", "", "numkit:psnr:invalidPeakval");
+        peak = peakval.toScalar();
+        if (!keel::is_finite(peak) || !(peak > 0.0))
+            throw Error("psnr: PEAKVAL must be finite and positive",
+                        0, 0, "psnr", "", "numkit:psnr:invalidPeakval");
+    }
+
+    const keel::usize n = A.numel();
+    if (n == 0u) {
+        outs[0] = Value::scalar(keel::Limits<keel::f64>::infinity(), mr);
+        if (outs.size() >= 2u) outs[1] = Value::scalar(keel::kNaN, mr);
+        return;
+    }
+
+    const keel::f64 mse = sum_squared_error(A, B) / keel::f64(n);
+    const keel::f64 peaksnr = (mse == 0.0)
+        ? keel::Limits<keel::f64>::infinity()
+        : (10.0 * keel::log10(peak * peak / mse));
+    outs[0] = Value::scalar(peaksnr, mr);
+
+    if (outs.size() >= 2u) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto bv = B.viewDouble(scratch);
+        const keel::f64 refPow = keel::vmath::dot(bv.data(), bv.data(), n) / keel::f64(n);
+        keel::f64 snr = 0.0;
+        if (mse == 0.0) {
+            snr = (refPow == 0.0) ? keel::kNaN : keel::Limits<keel::f64>::infinity();
+        } else if (refPow == 0.0) {
+            snr = -keel::Limits<keel::f64>::infinity();
+        } else {
+            snr = 10.0 * keel::log10(refPow / mse);
+        }
+        outs[1] = Value::scalar(snr, mr);
+    }
 }
 
-Value ssimCompute(const Value &A, const Value &B, keel::Allocator *mr) {
+void ssimCompute(const Value &A, const Value &B, keel::ArrayRef<Value> opts,
+                 keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    if (outs.empty()) return;
     checkSsimArgs(A, B);
+
+    stem::image::SsimOptions sopts{};
+    sopts.dynamic_range = class_dynamic_range(A.type());
+
+    argcheck::ArgParser ap(opts, "ssim", 3);
+    ap.forEachRawNvPair([&](keel::StringRef key, const Value &val,
+                            keel::i32 /*kp*/, keel::i32 vp) {
+        if (key.equals_ignore_ascii_case("radius")) {
+            const keel::f64 r = argcheck::expectedReal(val, vp, "Radius", "ssim");
+            if (!keel::is_finite(r) || !(r > 0.0))
+                throw Error("ssim: Radius must be positive and finite",
+                            0, 0, "ssim", "", "numkit:ssim:radius");
+            sopts.radius = r;
+        } else if (key.equals_ignore_ascii_case("dynamicrange")) {
+            const keel::f64 dr = argcheck::expectedReal(val, vp, "DynamicRange", "ssim");
+            if (!keel::is_finite(dr) || !(dr > 0.0))
+                throw Error("ssim: DynamicRange must be positive and finite",
+                            0, 0, "ssim", "", "numkit:ssim:dynamicRange");
+            sopts.dynamic_range = dr;
+        } else if (key.equals_ignore_ascii_case("exponents")) {
+            if (!val.isNumeric() || val.isComplex() || val.numel() != 3u)
+                throw Error("ssim: Exponents must be a 3-element non-negative numeric vector",
+                            0, 0, "ssim", "", "numkit:ssim:exponents");
+            keel::ArenaTemp sc = keel::get_scratch(mr);
+            const auto ev = val.viewDouble(sc);
+            if (!keel::all_of(ev, [](keel::f64 x) noexcept { return keel::is_finite(x) && x >= 0.0; }))
+                throw Error("ssim: Exponents must be non-negative and finite",
+                            0, 0, "ssim", "", "numkit:ssim:exponents");
+            sopts.exponents[0] = ev[0];
+            sopts.exponents[1] = ev[1];
+            sopts.exponents[2] = ev[2];
+        } else if (key.equals_ignore_ascii_case("regularizationconstants")) {
+            if (!val.isNumeric() || val.isComplex() || val.numel() != 3u)
+                throw Error("ssim: RegularizationConstants must be a 3-element non-negative numeric vector",
+                            0, 0, "ssim", "", "numkit:ssim:regConst");
+            keel::ArenaTemp sc = keel::get_scratch(mr);
+            const auto rv = val.viewDouble(sc);
+            if (!keel::all_of(rv, [](keel::f64 x) noexcept { return keel::is_finite(x) && x >= 0.0; }))
+                throw Error("ssim: RegularizationConstants must be non-negative and finite",
+                            0, 0, "ssim", "", "numkit:ssim:regConst");
+            sopts.use_custom_consts = true;
+            sopts.reg[0] = rv[0];
+            sopts.reg[1] = rv[1];
+            sopts.reg[2] = rv[2];
+        } else {
+            throw Error(keel::format("ssim: unknown option '{}'", key),
+                        0, 0, "ssim", "", "numkit:ssim:unknownNv");
+        }
+    }, "badNv", "badNv");
+
     const keel::usize H = A.dims().rows();
     const keel::usize W = A.dims().cols();
-    if (H == 0 || W == 0) return Value::scalar(1.0, mr);
+    const bool is3d = (A.dims().ndims() >= 3 && A.dims().dim(2) > 1u);
+    const keel::usize D = is3d ? A.dims().dim(2) : 1u;
+    const ValueType outClass = (A.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
+
+    if (A.numel() == 0u || H == 0u || W == 0u || D == 0u) {
+        outs[0] = (outClass == ValueType::SINGLE) ? cast_score_value(1.0, ValueType::SINGLE, mr)
+                                                  : Value::scalar(1.0, mr);
+        if (outs.size() >= 2u) outs[1] = Value::forDims(A.dims(), outClass, mr);
+        return;
+    }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto unit = [&](const Value &X) {
-        keel::Array<keel::f64> out(X.numel(), 0.0, scratch.allocator());
-        X.copyAsDouble(out.as_mut_ref());
-        const keel::f64 inv_peak = 1.0 / class_peak(X.type());
-        if (inv_peak != 1.0) {
-            const keel::f64 inf = keel::Limits<keel::f64>::infinity();
-            stem::image::scale_clamp_f64(out.as_ref(), inv_peak, 0.0, -inf, inf, out.as_mut_ref());
+    auto Ad = promote_msssim_buf(A, scratch.allocator());
+    auto Bd = promote_msssim_buf(B, scratch.allocator());
+
+    const bool wantMap = outs.size() >= 2u;
+    Value mapDbl = wantMap ? Value::forDimsUninit(A.dims(), ValueType::DOUBLE, mr) : Value();
+    keel::MutVolRef<keel::f64> mapRef = wantMap
+        ? keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(mapDbl.doubleDataMut(), A.numel()), H, W, D)
+        : keel::MutVolRef<keel::f64>();
+
+    const auto res = stem::image::ssim_nd(
+        keel::VolRef<keel::f64>(Ad.as_ref(), H, W, D),
+        keel::VolRef<keel::f64>(Bd.as_ref(), H, W, D),
+        is3d, sopts, mapRef, scratch.allocator());
+    const keel::f64 val = res.value_or(keel::kNaN);
+
+    outs[0] = (outClass == ValueType::SINGLE) ? cast_score_value(val, ValueType::SINGLE, mr)
+                                              : Value::scalar(val, mr);
+    if (wantMap) {
+        if (outClass == ValueType::DOUBLE) {
+            outs[1] = keel::move(mapDbl);
+        } else {
+            outs[1] = Value::fromBuffer(A.dims(), mapDbl.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
         }
-        return out;
-    };
-    auto Au = unit(A), Bu = unit(B);
-    const auto res = stem::image::ssim(
-        keel::MatRef<keel::f64>(Au.as_ref(), H, W),
-        keel::MatRef<keel::f64>(Bu.as_ref(), H, W),
-        1.0, scratch.allocator());
-    return Value::scalar(res.value_or(keel::kNaN), mr);
+    }
 }
 
 Value multissimCompute(const Value &A, const Value &Iref,
@@ -228,26 +333,54 @@ Value multissimCompute(const Value &A, const Value &Iref,
     validate_scale_weights(scale_weights_in, num_scales, "multissim");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto Ad = promote_msssim_buf(A, scratch.allocator());
-    auto Bd = promote_msssim_buf(Iref, scratch.allocator());
     const keel::f64 L = (dynamic_range_in > 0.0) ? dynamic_range_in : class_dynamic_range(A.type());
 
-    keel::Array<stem::image::MultiSsimScaleMap2D> maps(scratch.allocator());
-    const auto score_res = stem::image::multissim_2d(
-        keel::MatRef<keel::f64>(Ad.as_ref(), H, W),
-        keel::MatRef<keel::f64>(Bd.as_ref(), H, W),
+    if (A.type() == ValueType::DOUBLE) {
+        auto Ad = promote_msssim_buf(A, scratch.allocator());
+        auto Bd = promote_msssim_buf(Iref, scratch.allocator());
+        keel::Array<stem::image::MultiSsimScaleMap2D> maps(scratch.allocator());
+        const auto score_res = stem::image::multissim_2d(
+            keel::MatRef<keel::f64>(Ad.as_ref(), H, W),
+            keel::MatRef<keel::f64>(Bd.as_ref(), H, W),
+            num_scales, scale_weights_in, sigma, L,
+            quality_maps_out ? &maps : nullptr, scratch.allocator());
+        if (quality_maps_out) {
+            quality_maps_out->clear();
+            quality_maps_out->reserve(maps.size());
+            keel::for_each(maps.as_ref(), [&](const stem::image::MultiSsimScaleMap2D &m) {
+                quality_maps_out->push_back(
+                    Value::fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::DOUBLE, mr));
+            });
+        }
+        return cast_score_value(score_res.value_or(keel::kNaN), A.type(), mr);
+    }
+
+    auto toF32Buf = [&](const Value &V) {
+        keel::Array<keel::f32> out(V.numel(), 0.0f, scratch.allocator());
+        const keel::f32 bias = (V.type() == ValueType::INT16) ? 32768.0f : 0.0f;
+        keel::transform(V.viewDouble(scratch),
+                        [bias](keel::f64 v) noexcept { return keel::as<keel::f32>(v) + bias; },
+                        out.as_mut_ref());
+        return out;
+    };
+    auto Af = toF32Buf(A);
+    auto Bf = toF32Buf(Iref);
+    keel::Array<stem::image::MultiSsimScaleMap2DF32> maps(scratch.allocator());
+    const auto score_res = stem::image::multissim_2d_f32(
+        keel::MatRef<keel::f32>(Af.as_ref(), H, W),
+        keel::MatRef<keel::f32>(Bf.as_ref(), H, W),
         num_scales, scale_weights_in, sigma, L,
         quality_maps_out ? &maps : nullptr, scratch.allocator());
-
     if (quality_maps_out) {
         quality_maps_out->clear();
         quality_maps_out->reserve(maps.size());
-        keel::for_each(maps.as_ref(), [&](const stem::image::MultiSsimScaleMap2D &m) {
+        keel::for_each(maps.as_ref(), [&](const stem::image::MultiSsimScaleMap2DF32 &m) {
             quality_maps_out->push_back(
-                Value::fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::DOUBLE, mr));
+                Value::fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::SINGLE, mr));
         });
     }
-    return cast_score_value(score_res.value_or(keel::kNaN), A.type(), mr);
+    return cast_score_value(keel::as<keel::f64>(score_res.value_or(keel::as<keel::f32>(keel::kNaN))),
+                            A.type(), mr);
 }
 
 Value multissim3Compute(const Value &V, const Value &Vref,
@@ -314,16 +447,14 @@ Value immse(const Value &A, const Value &B, keel::Allocator *mr) {
     return Value::scalar(mse, mr);
 }
 
-Value psnr(const Value &A, const Value &ref, const Value &peakval, keel::Allocator *mr) {
-    const keel::f64 peak = (!peakval.isUnset() && !peakval.isEmpty())
-                         ? peakval.toScalar()
-                         : keel::kNaN;
-    return psnrCompute(A, ref, peak, mr);
+void psnr(const Value &A, const Value &ref, const Value &peakval,
+          keel::MutArrayRef<Value> outs, keel::Allocator *mr) {
+    psnrCompute(A, ref, peakval, outs, mr);
 }
 
-Value ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts, keel::Allocator *mr) {
-    (void)opts;
-    return ssimCompute(A, ref, mr);
+void ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts,
+          keel::MutArrayRef<Value> outs, keel::Allocator *mr) {
+    ssimCompute(A, ref, opts, outs, mr);
 }
 
 Value mean2(const Value &I, keel::Allocator *mr) {

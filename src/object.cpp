@@ -39,12 +39,14 @@ keel::Array<keel::u8> extract_bw(const Value &BW, keel::Allocator *mr)
     return BW.toLogicalArray(mr);
 }
 
-stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method)
+stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method, const char *fn)
 {
+    if (method == "sobel")        return stem::image::GradientMethod::Sobel;
     if (method == "prewitt")      return stem::image::GradientMethod::Prewitt;
     if (method == "central")      return stem::image::GradientMethod::Central;
     if (method == "intermediate") return stem::image::GradientMethod::Intermediate;
-    return stem::image::GradientMethod::Sobel;
+    throw Error(keel::format("{}: unknown gradient method '{}'", fn, method),
+                0, 0, fn, "", keel::format("numkit:{}:badMethod", fn));
 }
 
 Value zeros_like(const Value &V, ValueType t, keel::Allocator *mr)
@@ -109,16 +111,17 @@ void checkImfindcirclesArgs(const Value &A, keel::f64 rmin, keel::f64 rmax,
 keel::Tuple<Value, Value>
 imgradientxyCore(const Value &I, keel::StringRef method, keel::Allocator *mr)
 {
+    const auto gm = parse_grad_method_2d(method, "imgradientxy");
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
     Value Gx = Value::matrix(H, W, ValueType::DOUBLE, mr);
     Value Gy = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0) return keel::make_tuple(keel::move(Gx), keel::move(Gy));
     auto in = extract_double(I, mr);
-    (void)stem::image::imgradientxy_2d(
-        keel::MatRef<keel::f64>(in.as_ref(), H, W), parse_grad_method_2d(method),
+    keel::discard(stem::image::imgradientxy_2d(
+        keel::MatRef<keel::f64>(in.as_ref(), H, W), gm,
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), H * W), H, W),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), H * W), H, W));
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), H * W), H, W)));
     return keel::make_tuple(keel::move(Gx), keel::move(Gy));
 }
 
@@ -145,11 +148,11 @@ imgradientxyzCore(const Value &V, keel::StringRef method, keel::Allocator *mr)
     Value Gz = Value::matrix3d(H, W, D, ValueType::DOUBLE, mr);
     if (N > 0) {
         auto in = extract_double(V, mr);
-        (void)stem::image::imgradientxyz_3d(
+        keel::discard(stem::image::imgradientxyz_3d(
             keel::VolRef<keel::f64>(in.as_ref(), H, W, D), gm,
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), N), H, W, D),
             keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), N), H, W, D),
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gz.doubleDataMut(), N), H, W, D));
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gz.doubleDataMut(), N), H, W, D)));
     }
 
     if (outT == ValueType::SINGLE) {
@@ -196,64 +199,237 @@ imgradient3Core(const Value &V, keel::StringRef method, keel::Allocator *mr)
 }
 
 keel::Tuple<Value, Value>
-imgradientCore(const Value &I, keel::StringRef method, keel::Allocator *mr)
+imgradientFromGradsCore(const Value &Gx, const Value &Gy, bool needDir, keel::Allocator *mr)
 {
-    auto [Gx, Gy] = imgradientxyCore(I, method, mr);
+    if (!Gx.isNumeric() || !Gy.isNumeric() || Gx.isComplex() || Gy.isComplex() ||
+        Gx.dims().is3D() || Gy.dims().is3D() ||
+        Gx.dims().rows() != Gy.dims().rows() || Gx.dims().cols() != Gy.dims().cols())
+        throw Error("imgradient: Gx and Gy must be real 2-D numeric arrays of the same size",
+                    0, 0, "imgradient", "", "numkit:imgradient:size");
+    const ValueType outT = (Gx.type() == ValueType::SINGLE || Gy.type() == ValueType::SINGLE)
+        ? ValueType::SINGLE : ValueType::DOUBLE;
     const keel::usize N = Gx.numel();
-    Value Gmag = Value::matrix(Gx.dims().rows(), Gx.dims().cols(), ValueType::DOUBLE, mr);
-    Value Gdir = Value::matrix(Gx.dims().rows(), Gx.dims().cols(), ValueType::DOUBLE, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::f64> mag(N, 0.0, scratch.allocator());
+    keel::Array<keel::f64> dir(needDir ? N : 0u, 0.0, scratch.allocator());
+    stem::image::gradient2_mag_dir(
+        Gx.viewDouble(scratch), Gy.viewDouble(scratch),
+        mag.as_mut_ref(), needDir ? dir.as_mut_ref() : keel::MutArrayRef<keel::f64>{});
+    Value Gmag = Value::fromBuffer(Gx.dims(), mag.as_ref(), outT, mr);
+    Value Gdir = needDir ? Value::fromBuffer(Gx.dims(), dir.as_ref(), outT, mr) : Value{};
+    return keel::make_tuple(keel::move(Gmag), keel::move(Gdir));
+}
+
+keel::Tuple<Value, Value>
+imgradientCore(const Value &I, keel::StringRef method, bool needDir, keel::Allocator *mr)
+{
+    const keel::usize H = I.dims().rows();
+    const keel::usize W = I.dims().cols();
+    if (method == "roberts") {
+        Value Gmag = Value::matrix(H, W, ValueType::DOUBLE, mr);
+        Value Gdir = needDir ? Value::matrix(H, W, ValueType::DOUBLE, mr) : Value{};
+        if (H > 0u && W > 0u) {
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            keel::discard(stem::image::imgradient_roberts_2d(
+                keel::MatRef<keel::f64>(I.viewDouble(scratch), H, W),
+                keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gmag.doubleDataMut(), H * W), H, W),
+                needDir ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gdir.doubleDataMut(), H * W), H, W)
+                        : keel::MutMatRef<keel::f64>{}));
+        }
+        return keel::make_tuple(keel::move(Gmag), keel::move(Gdir));
+    }
+    const auto gm = parse_grad_method_2d(method, "imgradient");
+    Value Gx = Value::matrix(H, W, ValueType::DOUBLE, mr);
+    Value Gy = Value::matrix(H, W, ValueType::DOUBLE, mr);
+    if (H > 0u && W > 0u) {
+        auto in = extract_double(I, mr);
+        keel::discard(stem::image::imgradientxy_2d(
+            keel::MatRef<keel::f64>(in.as_ref(), H, W), gm,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), H * W), H, W),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), H * W), H, W)));
+    }
+    const keel::usize N = Gx.numel();
+    Value Gmag = Value::matrix(H, W, ValueType::DOUBLE, mr);
+    Value Gdir = needDir ? Value::matrix(H, W, ValueType::DOUBLE, mr) : Value{};
     stem::image::gradient2_mag_dir(
         keel::ArrayRef<keel::f64>(Gx.doubleData(), N),
         keel::ArrayRef<keel::f64>(Gy.doubleData(), N),
         keel::MutArrayRef<keel::f64>(Gmag.doubleDataMut(), N),
-        keel::MutArrayRef<keel::f64>(Gdir.doubleDataMut(), N));
+        needDir ? keel::MutArrayRef<keel::f64>(Gdir.doubleDataMut(), N) : keel::MutArrayRef<keel::f64>{});
     return keel::make_tuple(keel::move(Gmag), keel::move(Gdir));
 }
 
-Value imgradientMagCore(const Value &I, keel::StringRef method, keel::Allocator *mr)
-{
-    auto [Gx, Gy] = imgradientxyCore(I, method, mr);
-    const keel::usize N = Gx.numel();
-    Value Gmag = Value::matrix(Gx.dims().rows(), Gx.dims().cols(), ValueType::DOUBLE, mr);
-    stem::image::gradient2_mag_dir(
-        keel::ArrayRef<keel::f64>(Gx.doubleData(), N),
-        keel::ArrayRef<keel::f64>(Gy.doubleData(), N),
-        keel::MutArrayRef<keel::f64>(Gmag.doubleDataMut(), N), {});
-    return Gmag;
-}
+struct EdgeOut {
+    Value bw;
+    Value thresh;
+    Value gv;
+    Value gh;
+};
 
-Value edgeCore(const Value &I, keel::StringRef methodRaw, keel::f64 thresh_lo, keel::f64 /*thresh_hi*/,
-               keel::Allocator *mr)
+EdgeOut edgeCore(const Value &I, keel::ArrayRef<Value> opts, keel::usize nOut, keel::Allocator *mr)
 {
-    keel::String method = toLowerAscii(methodRaw);
-    stem::image::EdgeMethod em = stem::image::EdgeMethod::Sobel;
-    if      (method == "prewitt")   em = stem::image::EdgeMethod::Prewitt;
-    else if (method == "roberts")   em = stem::image::EdgeMethod::Roberts;
-    else if (method == "log")       em = stem::image::EdgeMethod::Log;
-    else if (method == "zerocross") em = stem::image::EdgeMethod::ZeroCross;
-    else if (method == "canny")     em = stem::image::EdgeMethod::Canny;
+    internal::requireImageClass(I, "edge", "I", 1, internal::ImgClasses::FloatIntLog);
+    if (I.dims().is3D())
+        throw Error("edge: I must be 2-D", 0, 0, "edge", "", "numkit:edge:dim");
+
+    stem::image::EdgeOptions eopts;
+    bool methodSet = false;
+    bool dirSet = false;
+    bool thinSet = false;
+    bool sigmaSet = false;
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::for_each(opts, [&](const Value &arg) {
+        if (arg.isText()) {
+            const keel::String s = toLowerAscii(arg.toString());
+            if (!methodSet) {
+                if (s == "sobel")            eopts.method = stem::image::EdgeMethod::Sobel;
+                else if (s == "prewitt")     eopts.method = stem::image::EdgeMethod::Prewitt;
+                else if (s == "roberts")     eopts.method = stem::image::EdgeMethod::Roberts;
+                else if (s == "log")         eopts.method = stem::image::EdgeMethod::Log;
+                else if (s == "zerocross")   eopts.method = stem::image::EdgeMethod::ZeroCross;
+                else if (s == "canny")       eopts.method = stem::image::EdgeMethod::Canny;
+                else if (s == "approxcanny") eopts.method = stem::image::EdgeMethod::ApproxCanny;
+                else if (s == "both" || s == "horizontal" || s == "vertical") {
+                    methodSet = true;
+                    dirSet = true;
+                    eopts.direction = (s == "horizontal") ? stem::image::EdgeDirection::Horizontal
+                                    : ((s == "vertical") ? stem::image::EdgeDirection::Vertical
+                                                         : stem::image::EdgeDirection::Both);
+                    return;
+                } else if (s == "thinning" || s == "nothinning") {
+                    methodSet = true;
+                    thinSet = true;
+                    eopts.thinning = (s == "thinning");
+                    return;
+                } else {
+                    throw Error(keel::format("edge: unknown method or option '{}'", arg.toString()),
+                                0, 0, "edge", "", "numkit:edge:method");
+                }
+                methodSet = true;
+                return;
+            }
+            if ((eopts.method == stem::image::EdgeMethod::Sobel ||
+                 eopts.method == stem::image::EdgeMethod::Prewitt ||
+                 eopts.method == stem::image::EdgeMethod::Roberts) &&
+                !dirSet && (s == "both" || s == "horizontal" || s == "vertical")) {
+                dirSet = true;
+                eopts.direction = (s == "horizontal") ? stem::image::EdgeDirection::Horizontal
+                                : ((s == "vertical") ? stem::image::EdgeDirection::Vertical
+                                                     : stem::image::EdgeDirection::Both);
+                return;
+            }
+            if ((eopts.method == stem::image::EdgeMethod::Sobel ||
+                 eopts.method == stem::image::EdgeMethod::Prewitt ||
+                 eopts.method == stem::image::EdgeMethod::Roberts) &&
+                !thinSet && (s == "thinning" || s == "nothinning")) {
+                thinSet = true;
+                eopts.thinning = (s == "thinning");
+                return;
+            }
+            throw Error(keel::format("edge: invalid option '{}'", arg.toString()),
+                        0, 0, "edge", "", "numkit:edge:option");
+        }
+
+        if (!arg.isNumeric() || arg.isComplex())
+            throw Error("edge: numeric threshold or sigma expected",
+                        0, 0, "edge", "", "numkit:edge:badArg");
+
+        if (arg.isEmpty()) {
+            methodSet = true;
+            if (!eopts.thresh_specified) {
+                eopts.thresh_specified = false;
+            }
+            return;
+        }
+        methodSet = true;
+        const bool supportsSigma = (eopts.method == stem::image::EdgeMethod::Log ||
+                                    eopts.method == stem::image::EdgeMethod::Canny ||
+                                    eopts.method == stem::image::EdgeMethod::ApproxCanny);
+        if (!eopts.thresh_specified) {
+            eopts.thresh_specified = true;
+            if (arg.numel() == 1u) {
+                eopts.thresh_lo = arg.toScalar();
+            } else if (arg.numel() == 2u) {
+                if (eopts.method != stem::image::EdgeMethod::Canny &&
+                    eopts.method != stem::image::EdgeMethod::ApproxCanny)
+                    throw Error("edge: two-element threshold vector only supported for Canny",
+                                0, 0, "edge", "", "numkit:edge:threshVec");
+                const auto tv = arg.viewDouble(scratch);
+                eopts.thresh_lo = tv[0];
+                eopts.thresh_hi = tv[1];
+                if (eopts.thresh_lo > eopts.thresh_hi || eopts.thresh_lo < 0.0 || eopts.thresh_hi >= 1.0)
+                    throw Error("edge: Canny thresholds must satisfy 0 <= lo <= hi < 1",
+                                0, 0, "edge", "", "numkit:edge:threshRange");
+            } else {
+                throw Error("edge: threshold must be scalar or 2-element vector",
+                            0, 0, "edge", "", "numkit:edge:threshLen");
+            }
+        } else if (supportsSigma && !sigmaSet && arg.numel() == 1u) {
+            sigmaSet = true;
+            eopts.sigma = arg.toScalar();
+            if (!keel::is_finite(eopts.sigma) || !(eopts.sigma > 0.0))
+                throw Error("edge: sigma must be a positive scalar",
+                            0, 0, "edge", "", "numkit:edge:sigma");
+        } else {
+            throw Error("edge: too many numeric arguments",
+                        0, 0, "edge", "", "numkit:edge:nargin");
+        }
+    });
+
+    const bool supportsGrads = (eopts.method == stem::image::EdgeMethod::Sobel ||
+                                eopts.method == stem::image::EdgeMethod::Prewitt ||
+                                eopts.method == stem::image::EdgeMethod::Roberts);
+    if (nOut > (supportsGrads ? 4u : 2u))
+        throw Error("edge: too many output arguments for selected method",
+                    0, 0, "edge", "", "numkit:edge:nargout");
 
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
-    Value out = Value::matrix(H, W, ValueType::LOGICAL, mr);
-    if (H == 0 || W == 0) return out;
-    keel::MutMatRef<keel::u8> out_ref(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W);
-    if (I.type() == ValueType::UINT8) {
-        (void)stem::image::edge_2d(
-            keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(I.uint8Data(), H * W), H, W),
-            em, thresh_lo, out_ref, mr);
-        return out;
+    EdgeOut res;
+    res.bw = Value::matrix(H, W, ValueType::LOGICAL, mr);
+    if (H == 0u || W == 0u) {
+        if (nOut >= 2u) res.thresh = Value::scalar(0.0, mr);
+        if (nOut >= 3u) res.gv = Value::matrix(H, W, ValueType::DOUBLE, mr);
+        if (nOut >= 4u) res.gh = Value::matrix(H, W, ValueType::DOUBLE, mr);
+        return res;
     }
-    if (I.type() == ValueType::DOUBLE) {
-        (void)stem::image::edge_2d(
-            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), H * W), H, W),
-            em, thresh_lo, out_ref, mr);
-        return out;
+
+    const keel::usize N = H * W;
+    Value IdStore;
+    keel::ArrayRef<keel::f64> idRef;
+    if (eopts.method == stem::image::EdgeMethod::ApproxCanny) {
+        idRef = I.viewDouble(scratch);
+    } else {
+        IdStore = detail::im2double(I, scratch.allocator());
+        idRef = keel::ArrayRef<keel::f64>(IdStore.doubleData(), N);
     }
-    auto in = extract_double(I, mr);
-    (void)stem::image::edge_2d(
-        keel::MatRef<keel::f64>(in.as_ref(), H, W), em, thresh_lo, out_ref, mr);
-    return out;
+    keel::MutMatRef<keel::u8> out_ref(keel::MutArrayRef<keel::u8>(res.bw.logicalDataMut(), N), H, W);
+    keel::MutMatRef<keel::f64> gvRef, ghRef;
+    const ValueType gradT = (I.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
+    keel::Array<keel::f64> gvBuf(nOut >= 3u ? N : 0u, scratch.allocator());
+    keel::Array<keel::f64> ghBuf(nOut >= 4u ? N : 0u, scratch.allocator());
+    if (nOut >= 3u) gvRef = keel::MutMatRef<keel::f64>(gvBuf.as_mut_ref(), H, W);
+    if (nOut >= 4u) ghRef = keel::MutMatRef<keel::f64>(ghBuf.as_mut_ref(), H, W);
+
+    keel::f64 usedLo = 0.0, usedHi = 0.0;
+    keel::discard(stem::image::edge_2d_ex(
+        keel::MatRef<keel::f64>(idRef, H, W),
+        eopts, out_ref, usedLo, usedHi, gvRef, ghRef, scratch.allocator()));
+
+    if (nOut >= 2u) {
+        if (eopts.method == stem::image::EdgeMethod::Canny ||
+            eopts.method == stem::image::EdgeMethod::ApproxCanny) {
+            res.thresh = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
+            res.thresh.doubleDataMut()[0] = usedLo;
+            res.thresh.doubleDataMut()[1] = usedHi;
+        } else {
+            res.thresh = Value::scalar(usedLo, mr);
+        }
+    }
+    if (nOut >= 3u) res.gv = Value::fromBuffer(Dims(H, W), gvBuf.as_ref(), gradT, mr);
+    if (nOut >= 4u) res.gh = Value::fromBuffer(Dims(H, W), ghBuf.as_ref(), gradT, mr);
+    return res;
 }
 
 Value cornermetricCore(const Value &I, keel::StringRef method,
@@ -289,11 +465,11 @@ Value cornermetricCore(const Value &I, keel::StringRef method,
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     const auto cm = (method == "Harris") ? stem::image::CornerMethod::Harris
                                          : stem::image::CornerMethod::MinimumEigenvalue;
-    (void)stem::image::cornermetric_2d(
+    keel::discard(stem::image::cornermetric_2d(
         keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W),
         cm, sensitivity_factor, fcoef,
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
-        scratch.allocator());
+        scratch.allocator()));
     return out;
 }
 
@@ -520,14 +696,17 @@ void imgradientxy(const Value &I, const Value &method, keel::MutArrayRef<Value> 
 
 void imgradient(const Value &I, const Value &method, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    const auto m = parseMethodOpt(method, "sobel");
-    if (outs.size() >= 2u) {
-        auto [Gmag, Gdir] = imgradientCore(I, m.as_ref(), mr);
-        outs[0] = keel::move(Gmag);
-        outs[1] = keel::move(Gdir);
-    } else if (!outs.empty()) {
-        outs[0] = imgradientMagCore(I, m.as_ref(), mr);
+    const bool needDir = (outs.size() >= 2u);
+    if (!method.isUnset() && !method.isEmpty() && !method.isText()) {
+        auto [Gmag, Gdir] = imgradientFromGradsCore(I, method, needDir, mr);
+        if (!outs.empty()) outs[0] = keel::move(Gmag);
+        if (outs.size() >= 2u) outs[1] = keel::move(Gdir);
+        return;
     }
+    const auto m = parseMethodOpt(method, "sobel");
+    auto [Gmag, Gdir] = imgradientCore(I, m.as_ref(), needDir, mr);
+    if (!outs.empty()) outs[0] = keel::move(Gmag);
+    if (outs.size() >= 2u) outs[1] = keel::move(Gdir);
 }
 
 void imgradientxyz(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -558,26 +737,15 @@ void imgradient3(const Value &in1, const Value &in2, const Value &in3,
     if (outs.size() >= 3u) outs[2] = keel::move(Gelev);
 }
 
-Value edge(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
+void edge(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    argcheck::checkNargin(1u + opts.size(), 1u, 5u, "edge");
-    const auto m = opts.empty() ? keel::String::from("sobel") : parseMethodOpt(opts[0], "sobel");
-    keel::f64 t_lo = keel::kNaN, t_hi = keel::kNaN;
-    if (opts.size() >= 2u && !opts[1].isEmpty() && !opts[1].isText()) {
-        const Value &v = opts[1];
-        if (!v.isNumeric())
-            throw Error("edge: threshold must be numeric",
-                        0, 0, "edge", "", "numkit:edge:thresh");
-        if (v.numel() == 1u) {
-            t_lo = v.toScalar();
-        } else if (v.numel() >= 2u) {
-            keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto vv = v.viewDouble(scratch);
-            t_lo = vv[0];
-            t_hi = vv[1];
-        }
-    }
-    return edgeCore(I, m.as_ref(), t_lo, t_hi, mr);
+    argcheck::checkNargin(1u + opts.size(), 1u, 6u, "edge");
+    const keel::usize nOut = keel::max(keel::usize{1u}, outs.size());
+    auto res = edgeCore(I, opts, nOut, mr);
+    if (!outs.empty()) outs[0] = keel::move(res.bw);
+    if (outs.size() >= 2u) outs[1] = keel::move(res.thresh);
+    if (outs.size() >= 3u) outs[2] = keel::move(res.gv);
+    if (outs.size() >= 4u) outs[3] = keel::move(res.gh);
 }
 
 Value cornermetric(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)

@@ -191,7 +191,9 @@ TEST_F(FilterDesignTest, Fwind2BasicShape)
 
 TEST_F(FilterDesignTest, GaborKnownGap)
 {
-    bool threw = false;
-    try { eval("gabor(4, 0);"); } catch (...) { threw = true; }
-    EXPECT_TRUE(threw);
+    Value g = eval("gabor(4, 0);");
+    EXPECT_TRUE(g.isObject());
+    EXPECT_EQ(eval("class(gabor(4, 0));").toString(), "gabor");
+    EXPECT_DOUBLE_EQ(evalScalar("g = gabor(4, 0); g.Wavelength;"), 4.0);
+    EXPECT_DOUBLE_EQ(evalScalar("g = gabor(4, 0); g.Orientation;"), 0.0);
 }

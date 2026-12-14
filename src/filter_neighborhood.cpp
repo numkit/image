@@ -37,17 +37,49 @@ inline stem::image::PadMode toStemPad(detail::PadMode m) noexcept
     return stem::image::PadMode::Constant;
 }
 
+keel::Array<keel::u8> unpackDomain3(const Value &domain, bool is3dVol,
+                                    keel::usize &domH, keel::usize &domW, keel::usize &domD,
+                                    const char *fn, keel::Allocator *alloc)
+{
+    if (domain.numel() == 0u) {
+        domH = 3u;
+        domW = 3u;
+        domD = is3dVol ? 3u : 1u;
+        return keel::Array<keel::u8>(domH * domW * domD, keel::u8{1}, alloc);
+    }
+    const auto &dd = domain.dims();
+    if (dd.ndim() > 3u)
+        throw Error(keel::format("{}: nhood must be 2-D or 3-D", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:evenNhood", fn));
+    domH = dd.rows();
+    domW = dd.cols();
+    domD = dd.is3D() ? dd.pages() : 1u;
+    if ((domH & 1u) == 0u || (domW & 1u) == 0u || (domD & 1u) == 0u)
+        throw Error(keel::format("{}: nhood dimensions must be odd integers", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:evenNhood", fn));
+    const keel::usize n = domH * domW * domD;
+    keel::Array<keel::u8> out(n, keel::u8{0}, alloc);
+    domain.copyAsLogicalBytes(out.as_mut_ref());
+    return out;
+}
+
 keel::Array<keel::u8> unpackDomain(const Value &domain, keel::usize defaultSz,
                                    keel::usize &domH, keel::usize &domW,
-                                   keel::Allocator *alloc)
+                                   const char *fn, keel::Allocator *alloc)
 {
     if (domain.numel() == 0u) {
         domH = defaultSz;
         domW = defaultSz;
         return keel::Array<keel::u8>(domH * domW, keel::u8{1}, alloc);
     }
+    if (domain.dims().ndim() > 2u)
+        throw Error(keel::format("{}: nhood must be 2-D", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:evenNhood", fn));
     domH = domain.dims().rows();
     domW = domain.dims().cols();
+    if ((domH & 1u) == 0u || (domW & 1u) == 0u)
+        throw Error(keel::format("{}: nhood dimensions must be odd integers", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:evenNhood", fn));
     const keel::usize n = domH * domW;
     keel::Array<keel::u8> out(n, keel::u8{0}, alloc);
     domain.copyAsLogicalBytes(out.as_mut_ref());
@@ -96,9 +128,9 @@ Value modefiltImpl(const Value &A, keel::i32 fH, keel::i32 fW, keel::i32 fD,
 
     if (vt == ValueType::UINT8) {
         Value out = Value::forDims(outDims, ValueType::UINT8, mr);
-        (void)stem::image::modefilt(
+        keel::discard(stem::image::modefilt(
             keel::VolRef<keel::u8>(A.asArrayRef<keel::u8>(), H, W, D), fH, fW, fD, pm,
-            keel::MutVolRef<keel::u8>(out.asMutArrayRef<keel::u8>(), H, W, D));
+            keel::MutVolRef<keel::u8>(out.asMutArrayRef<keel::u8>(), H, W, D)));
         return out;
     }
 
@@ -106,18 +138,18 @@ Value modefiltImpl(const Value &A, keel::i32 fH, keel::i32 fW, keel::i32 fD,
     if (vt == ValueType::LOGICAL) {
         Value out = Value::forDims(outDims, ValueType::LOGICAL, mr);
         const auto srcU8 = A.viewLogicalBytes(scratch);
-        (void)stem::image::modefilt(
+        keel::discard(stem::image::modefilt(
             keel::VolRef<keel::u8>(srcU8, H, W, D), fH, fW, fD, pm,
-            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D));
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D)));
         return out;
     }
 
     const auto srcF = A.viewDouble(scratch);
     keel::Array<keel::f64> dstF(N, scratch.allocator());
-    (void)stem::image::modefilt(
+    keel::discard(stem::image::modefilt(
         keel::VolRef<keel::f64>(srcF, H, W, D), fH, fW, fD, pm,
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D),
-        scratch.allocator());
+        scratch.allocator()));
     return Value::fromBuffer(outDims, dstF.as_ref(), vt, mr);
 }
 
@@ -192,19 +224,19 @@ Value ordfilt2Core(const Value &A, keel::i32 nth, const Value &domain, const Val
 
     if (A.type() == ValueType::DOUBLE) {
         Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        (void)stem::image::ordfilt2_2d(
+        keel::discard(stem::image::ordfilt2_2d(
             srcF, nth - 1, domRef, sRef,
             toStemPad(boundary), padValue,
             keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
-            scratch.allocator());
+            scratch.allocator()));
         return out;
     }
 
     keel::Array<keel::f64> dstF(N, scratch.allocator());
-    (void)stem::image::ordfilt2_2d(
+    keel::discard(stem::image::ordfilt2_2d(
         srcF, nth - 1, domRef, sRef,
         toStemPad(boundary), padValue,
-        keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), H, W), scratch.allocator());
+        keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), H, W), scratch.allocator()));
     return detail::fromDoubleBufferStdClass(Dims(H, W), dstF.as_ref(), A.type(), mr);
 }
 
@@ -386,17 +418,17 @@ Value imguidedfilter(const Value &A, keel::ArrayRef<Value> opts, keel::Allocator
     const ValueType outT = A.type();
     if (outT == ValueType::DOUBLE) {
         Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        (void)stem::image::guided_filter_gray(
+        keel::discard(stem::image::guided_filter_gray(
             adRef, gdRef, nhood, eps,
             keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
-            scratch.allocator());
+            scratch.allocator()));
         return out;
     }
 
     keel::Array<keel::f64> bd(N, scratch.allocator());
-    (void)stem::image::guided_filter_gray(
+    keel::discard(stem::image::guided_filter_gray(
         adRef, gdRef, nhood, eps,
-        keel::MutMatRef<keel::f64>(bd.as_mut_ref(), H, W), scratch.allocator());
+        keel::MutMatRef<keel::f64>(bd.as_mut_ref(), H, W), scratch.allocator()));
     return detail::fromDoubleBufferWideClass(Dims(H, W), bd.as_ref(), outT, mr);
 }
 
@@ -433,8 +465,8 @@ Value imdiffusefilt(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator 
     }
 
     internal::requireImageClass(I, "imdiffusefilt", "I", 1, internal::ImgClasses::FloatInt);
-    if (I.dims().is3D())
-        throw Error("imdiffusefilt: 3-D inputs not yet supported",
+    if (I.dims().ndim() > 3)
+        throw Error("imdiffusefilt: input must be 2-D or 3-D",
                     0, 0, "imdiffusefilt", "", "numkit:imdiffusefilt:dim");
     if (connectivity != "maximal" && connectivity != "minimal")
         throw Error("imdiffusefilt: Connectivity must be 'maximal' or 'minimal'",
@@ -445,7 +477,9 @@ Value imdiffusefilt(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator 
 
     const keel::usize M = I.dims().rows();
     const keel::usize W = I.dims().cols();
-    if (M == 0u || W == 0u) return I;
+    const bool is3d = I.dims().is3D() && I.dims().pages() > 1u;
+    const keel::usize D = is3d ? I.dims().pages() : 1u;
+    if (M == 0u || W == 0u || D == 0u) return I;
 
     const ValueType inT = I.type();
     keel::Array<keel::f64> threshVec(scratch.allocator());
@@ -470,37 +504,132 @@ Value imdiffusefilt(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator 
                     0, 0, "imdiffusefilt", "", "numkit:imdiffusefilt:threshLen");
     }
 
-    const keel::usize Npix = M * W;
-    const keel::MatRef<keel::f64> srcF = I.viewMatDouble(scratch);
+    const keel::usize Npix = M * W * D;
+    const Dims outDims = is3d ? Dims(M, W, D) : Dims(M, W);
+    const auto srcF = I.viewDouble(scratch);
     const bool isMax = (connectivity == "maximal");
     const bool isExp = (conduction == "exponential");
 
     if (inT == ValueType::DOUBLE) {
-        Value out = Value::matrix(M, W, ValueType::DOUBLE, mr);
-        (void)stem::image::imdiffusefilt_2d(
-            srcF, threshVec.as_ref(), isMax, isExp,
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), Npix), M, W),
-            scratch.allocator());
+        Value out = is3d ? Value::matrix3d(M, W, D, ValueType::DOUBLE, mr)
+                         : Value::matrix(M, W, ValueType::DOUBLE, mr);
+        keel::MutArrayRef<keel::f64> outRef(out.doubleDataMut(), Npix);
+        if (is3d) {
+            keel::discard(stem::image::imdiffusefilt_3d(
+                keel::VolRef<keel::f64>(srcF, M, W, D), threshVec.as_ref(), isMax, isExp,
+                keel::MutVolRef<keel::f64>(outRef, M, W, D), scratch.allocator()));
+        } else {
+            keel::discard(stem::image::imdiffusefilt_2d(
+                keel::MatRef<keel::f64>(srcF, M, W), threshVec.as_ref(), isMax, isExp,
+                keel::MutMatRef<keel::f64>(outRef, M, W), scratch.allocator()));
+        }
         return out;
     }
 
     keel::Array<keel::f64> dstF(Npix, scratch.allocator());
-    (void)stem::image::imdiffusefilt_2d(
-        srcF, threshVec.as_ref(), isMax, isExp,
-        keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), M, W), scratch.allocator());
-    return detail::fromDoubleBufferWideClass(Dims(M, W), dstF.as_ref(), inT, mr);
+    if (is3d) {
+        keel::discard(stem::image::imdiffusefilt_3d(
+            keel::VolRef<keel::f64>(srcF, M, W, D), threshVec.as_ref(), isMax, isExp,
+            keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), M, W, D), scratch.allocator()));
+    } else {
+        keel::discard(stem::image::imdiffusefilt_2d(
+            keel::MatRef<keel::f64>(srcF, M, W), threshVec.as_ref(), isMax, isExp,
+            keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), M, W), scratch.allocator()));
+    }
+    return detail::fromDoubleBufferWideClass(outDims, dstF.as_ref(), inT, mr);
 }
 
-void imgaborfilt(const Value &A, const Value &wavelengthVal, const Value &orientationVal,
+void imgaborfilt(const Value &A, const Value &wavelengthOrBank,
                  keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    const keel::f64 wavelength  = wavelengthVal.toScalar();
-    const keel::f64 orientation = orientationVal.toScalar();
+    if (A.dims().is3D())
+        throw Error("imgaborfilt: A must be 2-D", 0, 0, "imgaborfilt", "", "numkit:imgaborfilt:dim");
+
+    const keel::usize M = A.dims().rows();
+    const keel::usize N = A.dims().cols();
+    const keel::usize total = M * N;
+    const ValueType outT = (A.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+
+    if (wavelengthOrBank.isObject() && wavelengthOrBank.objectClassNameRef() == "gabor") {
+        if (!opts.empty())
+            throw Error("imgaborfilt: unexpected extra arguments with gabor filter bank",
+                        0, 0, "imgaborfilt", "", "numkit:imgaborfilt:nargin");
+        const keel::usize K = wavelengthOrBank.objectCount();
+        if (K == 0u)
+            throw Error("imgaborfilt: gabor bank must not be empty",
+                        0, 0, "imgaborfilt", "", "numkit:imgaborfilt:emptyBank");
+
+        keel::Array<keel::f64> wls(K, 0.0, scratch.allocator());
+        keel::Array<keel::f64> oris(K, 0.0, scratch.allocator());
+        keel::Array<keel::f64> sfbs(K, 0.0, scratch.allocator());
+        keel::Array<keel::f64> ars(K, 0.0, scratch.allocator());
+        keel::Array<keel::usize> idxArr(K, 0u, scratch.allocator());
+        keel::iota(idxArr, keel::usize{0});
+        keel::for_each(idxArr, [&](keel::usize k) {
+            const ObjectState *st = wavelengthOrBank.objectStateAt(k);
+            if (!st) throw Error("imgaborfilt: invalid gabor object", 0, 0, "imgaborfilt", "", "numkit:imgaborfilt:badObj");
+            const auto findScalar = [&](keel::StringRef key) -> keel::f64 {
+                const auto it = st->props.find(key);
+                if (it == st->props.end())
+                    throw Error("imgaborfilt: corrupt gabor object", 0, 0, "imgaborfilt", "", "numkit:imgaborfilt:badObj");
+                return (*it).value.toScalar();
+            };
+            wls[k] = findScalar(keel::StringRef("Wavelength"));
+            oris[k] = findScalar(keel::StringRef("Orientation"));
+            sfbs[k] = findScalar(keel::StringRef("SpatialFrequencyBandwidth"));
+            ars[k] = findScalar(keel::StringRef("SpatialAspectRatio"));
+        });
+
+        const Dims outDims = (K == 1u) ? Dims(M, N) : Dims(M, N, K);
+        const keel::usize nOut = total * K;
+        const bool needPhase = (outs.size() >= 2u);
+        Value magOut, phaseOut;
+        if (total == 0u) {
+            magOut = Value::forDims(outDims, outT, mr);
+            if (needPhase) phaseOut = Value::forDims(outDims, outT, mr);
+        } else {
+            const keel::MatRef<keel::f64> srcF = A.viewMatDouble(scratch);
+            if (outT == ValueType::DOUBLE) {
+                magOut = Value::forDims(outDims, ValueType::DOUBLE, mr);
+                keel::MutVolRef<keel::f64> magRef(keel::MutArrayRef<keel::f64>(magOut.doubleDataMut(), nOut), M, N, K);
+                keel::MutVolRef<keel::f64> phsRef;
+                if (needPhase) {
+                    phaseOut = Value::forDims(outDims, ValueType::DOUBLE, mr);
+                    phsRef = keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(phaseOut.doubleDataMut(), nOut), M, N, K);
+                }
+                keel::discard(stem::image::imgaborfilt_bank_2d(
+                    srcF, wls.as_ref(), oris.as_ref(), sfbs.as_ref(), ars.as_ref(),
+                    magRef, phsRef, scratch.allocator()));
+            } else {
+                keel::Array<keel::f64> magF(nOut, scratch.allocator());
+                keel::Array<keel::f64> phsF(needPhase ? nOut : 0u, scratch.allocator());
+                keel::MutVolRef<keel::f64> magRef(magF.as_mut_ref(), M, N, K);
+                keel::MutVolRef<keel::f64> phsRef = needPhase
+                    ? keel::MutVolRef<keel::f64>(phsF.as_mut_ref(), M, N, K)
+                    : keel::MutVolRef<keel::f64>{};
+                keel::discard(stem::image::imgaborfilt_bank_2d(
+                    srcF, wls.as_ref(), oris.as_ref(), sfbs.as_ref(), ars.as_ref(),
+                    magRef, phsRef, scratch.allocator()));
+                magOut = Value::fromBuffer(outDims, magF.as_ref(), ValueType::SINGLE, mr);
+                if (needPhase) phaseOut = Value::fromBuffer(outDims, phsF.as_ref(), ValueType::SINGLE, mr);
+            }
+        }
+        if (!outs.empty()) outs[0] = keel::move(magOut);
+        if (outs.size() >= 2u) outs[1] = keel::move(phaseOut);
+        return;
+    }
+
+    if (opts.empty())
+        throw Error("imgaborfilt: expected orientation argument",
+                    0, 0, "imgaborfilt", "", "numkit:imgaborfilt:nargin");
+    const keel::f64 wavelength = wavelengthOrBank.toScalar();
+    const keel::f64 orientation = opts[0].toScalar();
     keel::f64 sfb = 1.0;
     keel::f64 aspect = 0.5;
 
-    if (!opts.empty()) {
-        argcheck::ArgParser ap(opts, "imgaborfilt", 4);
+    if (opts.size() > 1u) {
+        argcheck::ArgParser ap(opts.slice(1u), "imgaborfilt", 4);
         ap.forEachRawNvPair([&](keel::StringRef name, const Value &val) {
             if (name.equals_ignore_ascii_case("spatialfrequencybandwidth"))
                 sfb = val.toScalar();
@@ -512,8 +641,6 @@ void imgaborfilt(const Value &A, const Value &wavelengthVal, const Value &orient
         }, "badNv", "badNv");
     }
 
-    if (A.dims().is3D())
-        throw Error("imgaborfilt: A must be 2-D", 0, 0, "imgaborfilt", "", "numkit:imgaborfilt:dim");
     if (!(wavelength >= 2.0))
         throw Error("imgaborfilt: wavelength must be >= 2",
                     0, 0, "imgaborfilt", "", "numkit:imgaborfilt:wavelength");
@@ -524,34 +651,28 @@ void imgaborfilt(const Value &A, const Value &wavelengthVal, const Value &orient
         throw Error("imgaborfilt: SpatialAspectRatio must be > 0",
                     0, 0, "imgaborfilt", "", "numkit:imgaborfilt:aspect");
 
-    const keel::usize M = A.dims().rows();
-    const keel::usize N = A.dims().cols();
-    const keel::usize total = M * N;
-    const ValueType outT = (A.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
-
     Value magOut, phaseOut;
     if (total == 0u) {
         magOut = Value::matrix(M, N, outT, mr);
         phaseOut = Value::matrix(M, N, outT, mr);
     } else {
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
         const keel::MatRef<keel::f64> srcF = A.viewMatDouble(scratch);
         if (outT == ValueType::DOUBLE) {
             magOut = Value::matrix(M, N, ValueType::DOUBLE, mr);
             phaseOut = Value::matrix(M, N, ValueType::DOUBLE, mr);
-            (void)stem::image::imgaborfilt_2d(
+            keel::discard(stem::image::imgaborfilt_2d(
                 srcF, wavelength, orientation, sfb, aspect,
                 keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(magOut.doubleDataMut(), total), M, N),
                 keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(phaseOut.doubleDataMut(), total), M, N),
-                scratch.allocator());
+                scratch.allocator()));
         } else {
             keel::Array<keel::f64> magF(total, scratch.allocator());
             keel::Array<keel::f64> phaseF(total, scratch.allocator());
-            (void)stem::image::imgaborfilt_2d(
+            keel::discard(stem::image::imgaborfilt_2d(
                 srcF, wavelength, orientation, sfb, aspect,
                 keel::MutMatRef<keel::f64>(magF.as_mut_ref(), M, N),
                 keel::MutMatRef<keel::f64>(phaseF.as_mut_ref(), M, N),
-                scratch.allocator());
+                scratch.allocator()));
             magOut   = Value::fromBuffer(Dims(M, N), magF.as_ref(), ValueType::SINGLE, mr);
             phaseOut = Value::fromBuffer(Dims(M, N), phaseF.as_ref(), ValueType::SINGLE, mr);
         }
@@ -647,21 +768,32 @@ Value stdfilt(const Value &I, const Value &nhood, keel::Allocator *mr)
     internal::requireImageClass(I, "stdfilt", "I", 1, internal::ImgClasses::FloatIntLog);
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
-    const keel::usize N = H * W;
-    Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
+    const bool is3d = I.dims().is3D() || (!nhood.isEmpty() && nhood.dims().is3D());
+    const keel::usize P = I.dims().is3D() ? I.dims().pages() : 1u;
+    const Dims dimsOut = is3d ? Dims(H, W, P) : Dims(H, W);
+    const keel::usize N = H * W * P;
+    Value out = Value::forDims(dimsOut, ValueType::DOUBLE, mr);
     if (N == 0u) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::usize domH = 0u, domW = 0u;
-    keel::Array<keel::u8> dom = unpackDomain(nhood, 3u, domH, domW, scratch.allocator());
-    if (domH == 0u || domW == 0u) return out;
+    keel::usize domH = 0u, domW = 0u, domD = 1u;
+    keel::Array<keel::u8> dom = unpackDomain3(nhood, I.dims().is3D(), domH, domW, domD,
+                                              "stdfilt", scratch.allocator());
 
-    const keel::MatRef<keel::f64> srcF = I.viewMatDouble(scratch);
-    (void)stem::image::stdfilt_2d(
-        srcF,
-        keel::MatRef<keel::u8>(dom.as_ref(), domH, domW),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
-        scratch.allocator());
+    const auto srcF = I.viewDouble(scratch);
+    if (is3d) {
+        keel::discard(stem::image::stdfilt_3d(
+            keel::VolRef<keel::f64>(srcF, H, W, P),
+            keel::VolRef<keel::u8>(dom.as_ref(), domH, domW, domD),
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W, P),
+            scratch.allocator()));
+    } else {
+        keel::discard(stem::image::stdfilt_2d(
+            keel::MatRef<keel::f64>(srcF, H, W),
+            keel::MatRef<keel::u8>(dom.as_ref(), domH, domW),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
+            scratch.allocator()));
+    }
     return out;
 }
 
@@ -675,31 +807,41 @@ Value rangefilt(const Value &I, const Value &nhood, keel::Allocator *mr)
 
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
-    const keel::usize N = H * W;
+    const bool is3d = I.dims().is3D() || (!nhood.isEmpty() && nhood.dims().is3D());
+    const keel::usize P = I.dims().is3D() ? I.dims().pages() : 1u;
+    const Dims dimsOut = is3d ? Dims(H, W, P) : Dims(H, W);
+    const keel::usize N = H * W * P;
     const ValueType outT = (I.type() == ValueType::INT16) ? ValueType::UINT16 : I.type();
-    if (N == 0u) return Value::matrix(H, W, outT, mr);
+    if (N == 0u) return Value::forDims(dimsOut, outT, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::usize domH = 0u, domW = 0u;
-    keel::Array<keel::u8> dom = unpackDomain(nhood, 3u, domH, domW, scratch.allocator());
-    if (domH == 0u || domW == 0u) return Value::matrix(H, W, outT, mr);
-    const keel::MatRef<keel::u8> domRef(dom.as_ref(), domH, domW);
-    const keel::MatRef<keel::f64> srcF = I.viewMatDouble(scratch);
+    keel::usize domH = 0u, domW = 0u, domD = 1u;
+    keel::Array<keel::u8> dom = unpackDomain3(nhood, I.dims().is3D(), domH, domW, domD,
+                                              "rangefilt", scratch.allocator());
+    const auto srcF = I.viewDouble(scratch);
+    auto run = [&](keel::MutArrayRef<keel::f64> dstRef) {
+        if (is3d) {
+            keel::discard(stem::image::rangefilt_3d(
+                keel::VolRef<keel::f64>(srcF, H, W, P),
+                keel::VolRef<keel::u8>(dom.as_ref(), domH, domW, domD),
+                keel::MutVolRef<keel::f64>(dstRef, H, W, P), scratch.allocator()));
+        } else {
+            keel::discard(stem::image::rangefilt_2d(
+                keel::MatRef<keel::f64>(srcF, H, W),
+                keel::MatRef<keel::u8>(dom.as_ref(), domH, domW),
+                keel::MutMatRef<keel::f64>(dstRef, H, W), scratch.allocator()));
+        }
+    };
 
     if (outT == ValueType::DOUBLE) {
-        Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        (void)stem::image::rangefilt_2d(
-            srcF, domRef,
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
-            scratch.allocator());
+        Value out = Value::forDims(dimsOut, ValueType::DOUBLE, mr);
+        run(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
         return out;
     }
 
     keel::Array<keel::f64> dstF(N, scratch.allocator());
-    (void)stem::image::rangefilt_2d(
-        srcF, domRef,
-        keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), H, W), scratch.allocator());
-    return detail::fromDoubleBufferStdClass(Dims(H, W), dstF.as_ref(), outT, mr);
+    run(dstF.as_mut_ref());
+    return detail::fromDoubleBufferStdClass(dimsOut, dstF.as_ref(), outT, mr);
 }
 
 Value entropyfilt(const Value &I, const Value &nhood, keel::Allocator *mr)
@@ -718,15 +860,14 @@ Value entropyfilt(const Value &I, const Value &nhood, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::usize domH = 0u, domW = 0u;
-    keel::Array<keel::u8> dom = unpackDomain(nhood, 9u, domH, domW, scratch.allocator());
-    if (domH == 0u || domW == 0u) return out;
+    keel::Array<keel::u8> dom = unpackDomain(nhood, 9u, domH, domW, "entropyfilt", scratch.allocator());
 
     const keel::u8 *src = isLogical ? Iu.logicalData() : Iu.uint8Data();
-    (void)stem::image::entropyfilt_2d(
+    keel::discard(stem::image::entropyfilt_2d(
         keel::MatRef<keel::u8>(keel::ArrayRef<keel::u8>(src, N), H, W), nbins,
         keel::MatRef<keel::u8>(dom.as_ref(), domH, domW),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
-        scratch.allocator());
+        scratch.allocator()));
     return out;
 }
 
@@ -796,6 +937,9 @@ void wiener2(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value
     if (opts.size() >= 2u && !opts[1].isEmpty())
         noise = opts[1].toScalar();
 
+    if (I.dims().ndim() > 2u)
+        throw Error("wiener2: input must be 2-D",
+                    0, 0, "wiener2", "", "numkit:wiener2:expected2D");
     const ValueType cls = I.type();
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
@@ -881,9 +1025,9 @@ Value nlfilter(const Value &A, const Value &arg2, const Value &arg3,
     const keel::usize Wpad = W + n - 1u;
 
     keel::Array<keel::f64> aa(Hpad * Wpad, padval, scratch.allocator());
-    (void)stem::image::pad_2d_offset_f64(
+    keel::discard(stem::image::pad_2d_offset_f64(
         A.viewMatDouble(scratch), (m - 1u) / 2u, (n - 1u) / 2u, padval,
-        keel::MutMatRef<keel::f64>(aa.as_mut_ref(), Hpad, Wpad));
+        keel::MutMatRef<keel::f64>(aa.as_mut_ref(), Hpad, Wpad)));
 
     Value window = Value::matrix(m, n, ValueType::DOUBLE, mr);
     const keel::MatRef<keel::f64> aaRef(aa.as_ref(), Hpad, Wpad);
@@ -898,7 +1042,7 @@ Value nlfilter(const Value &A, const Value &arg2, const Value &arg3,
     keel::for_each(linIdx.as_ref(), [&](keel::usize idx) {
         const keel::usize r = idx % H;
         const keel::usize c = idx / H;
-        (void)stem::image::extract_2d_window_f64(aaRef, r, c, winRef);
+        keel::discard(stem::image::extract_2d_window_f64(aaRef, r, c, winRef));
         const auto res = ctx->callFunctionHandleWithExtra(fn, window, extra, 1u);
         if (res.empty() || res[0].numel() != 1u)
             throw Error("nlfilter: fun must return a scalar",
@@ -994,9 +1138,9 @@ Value colfilt(const Value &A, const Value &arg2, const Value &arg3, const Value 
         const keel::usize Ncol = H * W;
 
         keel::Array<keel::f64> aa(Hpad * Wpad, padval, scratch.allocator());
-        (void)stem::image::pad_2d_offset_f64(
+        keel::discard(stem::image::pad_2d_offset_f64(
             srcMat, (m - 1u) / 2u, (n - 1u) / 2u, padval,
-            keel::MutMatRef<keel::f64>(aa.as_mut_ref(), Hpad, Wpad));
+            keel::MutMatRef<keel::f64>(aa.as_mut_ref(), Hpad, Wpad)));
 
         Value X = Value::matrix(m * n, Ncol, ValueType::DOUBLE, mr);
         if (m * n * Ncol > 0u)
@@ -1027,9 +1171,9 @@ Value colfilt(const Value &A, const Value &arg2, const Value &arg3, const Value 
     const keel::usize Ncol = mblocks * nblocks;
 
     keel::Array<keel::f64> aa(Hpad * Wpad, padval, scratch.allocator());
-    (void)stem::image::pad_2d_offset_f64(
+    keel::discard(stem::image::pad_2d_offset_f64(
         srcMat, 0u, 0u, padval,
-        keel::MutMatRef<keel::f64>(aa.as_mut_ref(), Hpad, Wpad));
+        keel::MutMatRef<keel::f64>(aa.as_mut_ref(), Hpad, Wpad)));
 
     Value X = Value::matrix(m * n, Ncol, ValueType::DOUBLE, mr);
     if (m * n * Ncol > 0u)
@@ -1053,17 +1197,30 @@ Value colfilt(const Value &A, const Value &arg2, const Value &arg3, const Value 
 }
 
 Value im2col(const Value &A, const Value &blockSz, const Value &modeArg,
-             const Value & /*padopt*/, keel::Allocator *mr)
+             const Value &padopt, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    if (!blockSz.isNumeric())
+    bool indexed = false;
+    const Value *blkPtr = &blockSz;
+    const Value *modePtr = &modeArg;
+    if (blockSz.isText()) {
+        if (!blockSz.toString().as_ref().equals_ignore_ascii_case("indexed"))
+            throw Error("im2col: expected 'indexed' or numeric block size",
+                        0, 0, "im2col", "", "numkit:im2col:size");
+        indexed = true;
+        blkPtr = &modeArg;
+        modePtr = &padopt;
+    }
+
+    const Value &blkVal = *blkPtr;
+    if (!blkVal.isNumeric())
         throw Error("im2col: block size must be a numeric scalar or 2-vector",
                     0, 0, "im2col", "", "numkit:im2col:size");
     keel::i32 m = 0, n = 0;
-    if (blockSz.numel() == 1u) {
-        m = n = keel::as<keel::i32>(blockSz.toScalar());
-    } else if (blockSz.numel() >= 2u) {
-        const auto sv = blockSz.viewDouble(scratch);
+    if (blkVal.numel() == 1u) {
+        m = n = keel::as<keel::i32>(blkVal.toScalar());
+    } else if (blkVal.numel() >= 2u) {
+        const auto sv = blkVal.viewDouble(scratch);
         m = keel::as<keel::i32>(sv[0]);
         n = keel::as<keel::i32>(sv[1]);
     } else {
@@ -1072,8 +1229,12 @@ Value im2col(const Value &A, const Value &blockSz, const Value &modeArg,
     }
 
     keel::String modeStr = keel::String::from("sliding", scratch.allocator());
-    if (!modeArg.isUnset() && modeArg.isText())
-        modeStr = modeArg.toString();
+    if (!modePtr->isUnset() && !modePtr->isEmpty()) {
+        if (!modePtr->isText())
+            throw Error("im2col: block_type must be 'sliding' or 'distinct'",
+                        0, 0, "im2col", "", "numkit:im2col:type");
+        modeStr = modePtr->toString();
+    }
     const keel::StringRef blockType = modeStr.as_ref();
 
     internal::requireImageClassAllowComplex(A, "im2col", "A", 1,
@@ -1101,11 +1262,26 @@ Value im2col(const Value &A, const Value &blockSz, const Value &modeArg,
         T != ValueType::SINGLE && T != ValueType::LOGICAL && !internal::isStdImageIntClass(T))
         throw Error("im2col: unsupported class", 0, 0, "im2col", "", "numkit:im2col:badtype");
 
+    const bool fillOne = indexed && !sliding && (T == ValueType::DOUBLE || T == ValueType::SINGLE);
+    if (fillOne) {
+        Value out = Value::matrix(outH, outW, T, mr);
+        if (T == ValueType::DOUBLE) {
+            keel::fill(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW), 1.0);
+            stem::image::im2col_distinct(A.doubleData(), out.doubleDataMut(), H, W, mu, nu);
+        } else {
+            keel::fill(keel::MutArrayRef<keel::f32>(out.singleDataMut(), outH * outW), 1.0f);
+            stem::image::im2col_distinct(A.singleData(), out.singleDataMut(), H, W, mu, nu);
+        }
+        return out;
+    }
     return Value::transformByElemWidthToDims(A, Dims(outH, outW), mr, [&](auto src, auto dst) {
-        if (sliding)
+        using Elem = typename decltype(dst)::value_type;
+        if (sliding) {
             stem::image::im2col_sliding(src.data(), dst.data(), H, W, mu, nu);
-        else
+        } else {
+            keel::fill(dst, Elem{});
             stem::image::im2col_distinct(src.data(), dst.data(), H, W, mu, nu);
+        }
     });
 }
 
@@ -1181,49 +1357,129 @@ Value col2im(const Value &B, const Value &blockSz, const Value &matSz,
 
 Value imbilatfilt(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    const keel::f64 rng = internal::classDynamicRange(I.type());
-    const keel::f64 dosDefault = 0.01 * rng * rng;
-    const keel::f64 degreeOfSmoothing = (!opts.empty() && !opts[0].isEmpty())
-        ? opts[0].toScalar() : dosDefault;
-    keel::f64 spatialSigma = (opts.size() >= 2u && !opts[1].isEmpty())
-        ? opts[1].toScalar() : 1.0;
-
     internal::requireImageClass(I, "imbilatfilt", "I", 1, internal::ImgClasses::FloatInt);
-    if (!(degreeOfSmoothing > 0.0))
+    if (I.dims().ndim() > 3 || (I.dims().is3D() && I.dims().pages() != 3u))
+        throw Error("imbilatfilt: I must be 2-D grayscale or M x N x 3 RGB image",
+                    0, 0, "imbilatfilt", "", "numkit:imbilatfilt:dim");
+
+    const keel::f64 rng = internal::classDynamicRange(I.type());
+    keel::f64 degreeOfSmoothing = 0.01 * rng * rng;
+    keel::f64 spatialSigma = 1.0;
+    keel::i32 nhoodSize = -1;
+    stem::image::PadMode padMode = stem::image::PadMode::Replicate;
+    keel::f64 padValue = 0.0;
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    argcheck::ArgParser ap(opts, "imbilatfilt", 2);
+    if (const Value *dosV = ap.consumePositionalNonText()) {
+        if (!dosV->isEmpty()) degreeOfSmoothing = dosV->toScalar();
+    }
+    if (const Value *sigV = ap.consumePositionalNonText()) {
+        if (!sigV->isEmpty()) spatialSigma = sigV->toScalar();
+    }
+    ap.forEachRawNvPair([&](keel::StringRef name, const Value &val,
+                            keel::i32 /*kp*/, keel::i32 valPos) {
+        if (name.equals_ignore_ascii_case("neighborhoodsize")) {
+            if (!val.isNumeric() || val.isComplex())
+                throw Error("imbilatfilt: NeighborhoodSize must be a positive odd integer",
+                            0, 0, "imbilatfilt", "", "numkit:imbilatfilt:nhood");
+            if (val.numel() == 1u) {
+                nhoodSize = argcheck::expectedPositiveInteger(
+                    argcheck::expectedReal(val, valPos, "NeighborhoodSize", "imbilatfilt"),
+                    valPos, "NeighborhoodSize", "imbilatfilt");
+            } else if (val.numel() == 2u) {
+                const auto vv = val.viewDouble(scratch);
+                const keel::i32 n0 = argcheck::expectedPositiveInteger(vv[0], valPos, "NeighborhoodSize", "imbilatfilt");
+                const keel::i32 n1 = argcheck::expectedPositiveInteger(vv[1], valPos, "NeighborhoodSize", "imbilatfilt");
+                if (n0 != n1)
+                    throw Error("imbilatfilt: NeighborhoodSize must be scalar or [k k]",
+                                0, 0, "imbilatfilt", "", "numkit:imbilatfilt:nhoodNonsq");
+                nhoodSize = n0;
+            } else {
+                throw Error("imbilatfilt: NeighborhoodSize must be scalar or 2-element vector",
+                            0, 0, "imbilatfilt", "", "numkit:imbilatfilt:nhood");
+            }
+            if ((nhoodSize % 2) == 0)
+                throw Error("imbilatfilt: NeighborhoodSize must be odd",
+                            0, 0, "imbilatfilt", "", "numkit:imbilatfilt:nhoodEven");
+        } else if (name.equals_ignore_ascii_case("padding")) {
+            if (val.isText()) {
+                const keel::String ps = val.toString();
+                if (ps.equals_ignore_ascii_case("replicate")) {
+                    padMode = stem::image::PadMode::Replicate;
+                } else if (ps.equals_ignore_ascii_case("symmetric")) {
+                    padMode = stem::image::PadMode::Symmetric;
+                } else {
+                    throw Error("imbilatfilt: unsupported Padding string",
+                                0, 0, "imbilatfilt", "", "numkit:imbilatfilt:badPad");
+                }
+            } else if (val.isNumeric() && !val.isComplex() && val.isScalar()) {
+                padMode = stem::image::PadMode::Constant;
+                padValue = val.toScalar();
+            } else {
+                throw Error("imbilatfilt: Padding must be scalar, 'replicate', or 'symmetric'",
+                            0, 0, "imbilatfilt", "", "numkit:imbilatfilt:badPad");
+            }
+        } else {
+            throw Error(keel::format("imbilatfilt: unknown option '{}'", name),
+                        0, 0, "imbilatfilt", "", "numkit:imbilatfilt:unknownNv");
+        }
+    }, "badNv", "badNv");
+
+    if (!keel::is_finite(degreeOfSmoothing) || !(degreeOfSmoothing > 0.0))
         throw Error("imbilatfilt: degreeOfSmoothing must be > 0",
                     0, 0, "imbilatfilt", "", "numkit:imbilatfilt:dos");
     if (!(spatialSigma > 0.0)) spatialSigma = 1.0;
 
+    if (nhoodSize < 0) {
+        const keel::i32 half = keel::max(1, keel::as<keel::i32>(keel::ceil(2.0 * spatialSigma)));
+        nhoodSize = 2 * half + 1;
+    }
+
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
+    const bool isRgb = I.dims().is3D();
     const keel::usize N = I.numel();
-    if (N == 0u) return Value::matrix(H, W, I.type(), mr);
+    const Dims outDims = isRgb ? Dims(H, W, 3u) : Dims(H, W);
+    if (N == 0u) return Value::forDims(outDims, I.type(), mr);
 
-    const keel::i32 half = keel::max(1, keel::as<keel::i32>(keel::ceil(2.0 * spatialSigma)));
-    const keel::i32 win = 2 * half + 1;
-    if (keel::as<keel::usize>(win) >= keel::min(H, W))
+    if (keel::as<keel::usize>(nhoodSize) >= keel::min(H, W))
         throw Error(keel::format("imbilatfilt: NeighborhoodSize (window {}) "
                                  "must be smaller than the image (min dimension {}).",
-                                 win, keel::min(H, W)),
+                                 nhoodSize, keel::min(H, W)),
                     0, 0, "imbilatfilt", "", "numkit:imbilatfilt:nhoodTooBig");
 
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const auto srcF = I.viewDouble(scratch);
     if (I.type() == ValueType::DOUBLE) {
-        Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-        (void)stem::image::imbilatfilt_2d(
-            keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(I.doubleData(), N), H, W),
-            degreeOfSmoothing, spatialSigma,
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N), H, W),
-            scratch.allocator());
+        Value out = Value::forDims(outDims, ValueType::DOUBLE, mr);
+        keel::MutArrayRef<keel::f64> outRef(out.doubleDataMut(), N);
+        if (isRgb) {
+            keel::discard(stem::image::imbilatfilt_rgb_ex(
+                keel::VolRef<keel::f64>(srcF, H, W, 3u), degreeOfSmoothing, spatialSigma,
+                nhoodSize, padMode, padValue, keel::MutVolRef<keel::f64>(outRef, H, W, 3u),
+                scratch.allocator()));
+        } else {
+            keel::discard(stem::image::imbilatfilt_2d_ex(
+                keel::MatRef<keel::f64>(srcF, H, W), degreeOfSmoothing, spatialSigma,
+                nhoodSize, padMode, padValue, keel::MutMatRef<keel::f64>(outRef, H, W),
+                scratch.allocator()));
+        }
         return out;
     }
 
-    const keel::MatRef<keel::f64> srcF = I.viewMatDouble(scratch);
     keel::Array<keel::f64> dstF(N, scratch.allocator());
-    (void)stem::image::imbilatfilt_2d(
-        srcF, degreeOfSmoothing, spatialSigma,
-        keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), H, W), scratch.allocator());
-    return detail::fromDoubleBufferStdClass(Dims(H, W), dstF.as_ref(), I.type(), mr);
+    if (isRgb) {
+        keel::discard(stem::image::imbilatfilt_rgb_ex(
+            keel::VolRef<keel::f64>(srcF, H, W, 3u), degreeOfSmoothing, spatialSigma,
+            nhoodSize, padMode, padValue, keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, 3u),
+            scratch.allocator()));
+    } else {
+        keel::discard(stem::image::imbilatfilt_2d_ex(
+            keel::MatRef<keel::f64>(srcF, H, W), degreeOfSmoothing, spatialSigma,
+            nhoodSize, padMode, padValue, keel::MutMatRef<keel::f64>(dstF.as_mut_ref(), H, W),
+            scratch.allocator()));
+    }
+    return detail::fromDoubleBufferTruncClass(outDims, dstF.as_ref(), I.type(), mr);
 }
 
 } // namespace numkit::image

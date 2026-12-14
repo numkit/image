@@ -165,7 +165,6 @@ const std::vector<std::pair<const char *, int>> kBounds = {
     std::make_pair("lab2rgb", 7),
     std::make_pair("lab2uint16", 1),
     std::make_pair("lab2uint8", 1),
-    std::make_pair("label2rgb", 4),
     std::make_pair("lin2rgb", 5),
     std::make_pair("lines", 1),
     std::make_pair("locallapfilt", 10),

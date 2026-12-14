@@ -52,7 +52,7 @@ Value demosaic(const Value &I, const Value &sensorAlignmentArg,
         }
     }, "type", "nv");
 
-    (void)bitsPerSample;
+    keel::unused(bitsPerSample);
     const auto &dims = I.dims();
     if (dims.ndims() < 2)
         throw Error("demosaic: I must be a 2-D matrix",
@@ -84,11 +84,11 @@ Value demosaic(const Value &I, const Value &sensorAlignmentArg,
     keel::MutArrayRef<keel::f64> r_ch(rgb_planar.data(), npix);
     keel::MutArrayRef<keel::f64> g_ch(rgb_planar.data() + npix, npix);
     keel::MutArrayRef<keel::f64> b_ch(rgb_planar.data() + 2u * npix, npix);
-    (void)stem::image::demosaic_mhc(
+    keel::discard(stem::image::demosaic_mhc(
         keel::MatRef<keel::f64>(mosaic, M, N), pat, maxVal,
         keel::MutMatRef<keel::f64>(r_ch, M, N),
         keel::MutMatRef<keel::f64>(g_ch, M, N),
-        keel::MutMatRef<keel::f64>(b_ch, M, N));
+        keel::MutMatRef<keel::f64>(b_ch, M, N)));
 
     stem::image::scale_clamp_f64(rgb_planar.as_ref(), 1.0, 0.0, 0.0, maxVal, rgb_planar.as_mut_ref());
     return Value::fromBuffer(Dims(M, N, 3u), rgb_planar.as_ref(), T, mr);

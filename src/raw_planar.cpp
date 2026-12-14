@@ -69,7 +69,7 @@ void checkPlanar2RawArgs(const Value &I)
 
 Value raw2planar(const Value &cfa, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     checkRaw2PlanarArgs(cfa);
     const keel::usize M = cfa.dims().dim(0);
     const keel::usize N = cfa.dims().dim(1);
@@ -86,7 +86,7 @@ Value raw2planar(const Value &cfa, keel::ArrayRef<Value> opts, keel::Allocator *
 
 Value planar2raw(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     checkPlanar2RawArgs(I);
     const keel::usize Mp = I.dims().dim(0);
     const keel::usize Np = I.dims().dim(1);

@@ -6,6 +6,7 @@
 #include <keel/memory.h>
 #include <keel/ref.h>
 #include <keel/string.h>
+#include <numkit/sys/plugin.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit::image::detail {
@@ -55,5 +56,10 @@ Value fromDoubleBufferStdClass(const Dims &dims, keel::ArrayRef<keel::f64> data,
                                ValueType target, keel::Allocator *mr = nullptr);
 Value fromDoubleBufferWideClass(const Dims &dims, keel::ArrayRef<keel::f64> data,
                                 ValueType target, keel::Allocator *mr = nullptr);
+Value fromDoubleBufferTruncClass(const Dims &dims, keel::ArrayRef<keel::f64> data,
+                                 ValueType target, keel::Allocator *mr = nullptr);
+void registerGaborClass(PluginContext &ctx);
+void registerStrelClass(PluginContext &ctx);
+bool parseColorSpec(keel::StringRef name, keel::f64 rgb[3]);
 
 } // namespace numkit::image::detail

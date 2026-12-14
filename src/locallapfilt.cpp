@@ -90,14 +90,14 @@ Value locallapfiltCompute(const Value &I, keel::f64 sigma, keel::f64 alpha, keel
     keel::Array<keel::f32> outAll(isGray ? N : 3u * N, 0.0f, scratch.allocator());
 
     if (isGray) {
-        (void)stem::image::local_laplacian_gray(
+        keel::discard(stem::image::local_laplacian_gray(
             keel::MatRef<keel::f32>(inAll.as_ref().slice(0u, N), H, W), fsigma, falpha, fbeta,
             num_intensity_levels, keel::MutMatRef<keel::f32>(outAll.as_mut_ref(), H, W),
-            scratch.allocator());
+            scratch.allocator()));
         return convertBack(outAll.as_ref(), dI, outClass, scratch, mr);
     }
 
-    (void)stem::image::local_laplacian_rgb(
+    keel::discard(stem::image::local_laplacian_rgb(
         keel::MatRef<keel::f32>(inAll.as_ref().slice(0u, N), H, W),
         keel::MatRef<keel::f32>(inAll.as_ref().slice(N, N), H, W),
         keel::MatRef<keel::f32>(inAll.as_ref().slice(2u * N, N), H, W),
@@ -105,7 +105,7 @@ Value locallapfiltCompute(const Value &I, keel::f64 sigma, keel::f64 alpha, keel
         keel::MutMatRef<keel::f32>(outAll.as_mut_ref().slice(0u, N), H, W),
         keel::MutMatRef<keel::f32>(outAll.as_mut_ref().slice(N, N), H, W),
         keel::MutMatRef<keel::f32>(outAll.as_mut_ref().slice(2u * N, N), H, W),
-        scratch.allocator());
+        scratch.allocator()));
     return convertBack(outAll.as_ref(), dI, outClass, scratch, mr);
 }
 

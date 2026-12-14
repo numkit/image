@@ -49,7 +49,11 @@ Value fibermetricCompute(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
     }
 
     keel::f64 c = structure_sensitivity;
-    if (c <= 0.0) c = class_range(I.type()) / 100.0;
+    if (c <= 0.0) {
+        c = (I.type() == ValueType::DOUBLE || I.type() == ValueType::SINGLE)
+            ? 0.01
+            : keel::round(0.01 * class_range(I.type()));
+    }
     if (!keel::is_finite(c) || c <= 0.0)
         throw Error("fibermetric: StructureSensitivity must be > 0",
                     0, 0, "fibermetric", "", "numkit:fibermetric:sens");
@@ -68,28 +72,28 @@ Value fibermetricCompute(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
                          : Value::matrix(H, W, ValueType::DOUBLE, mr);
         keel::MutArrayRef<keel::f64> od(out.doubleDataMut(), N);
         if (is3d) {
-            (void)stem::image::fibermetric_3d(
+            keel::discard(stem::image::fibermetric_3d(
                 keel::VolRef<keel::f64>(in_buf, H, W, D), thickness, c,
-                bright_polarity, keel::MutVolRef<keel::f64>(od, H, W, D), scratch.allocator());
+                bright_polarity, keel::MutVolRef<keel::f64>(od, H, W, D), scratch.allocator()));
         } else {
-            (void)stem::image::fibermetric_2d(
+            keel::discard(stem::image::fibermetric_2d(
                 keel::MatRef<keel::f64>(in_buf, H, W), thickness, c,
-                bright_polarity, keel::MutMatRef<keel::f64>(od, H, W), scratch.allocator());
+                bright_polarity, keel::MutMatRef<keel::f64>(od, H, W), scratch.allocator()));
         }
         return out;
     }
 
     keel::Array<keel::f64> out_buf(N, 0.0, scratch.allocator());
     if (is3d) {
-        (void)stem::image::fibermetric_3d(
+        keel::discard(stem::image::fibermetric_3d(
             keel::VolRef<keel::f64>(in_buf, H, W, D), thickness, c,
             bright_polarity, keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), H, W, D),
-            scratch.allocator());
+            scratch.allocator()));
     } else {
-        (void)stem::image::fibermetric_2d(
+        keel::discard(stem::image::fibermetric_2d(
             keel::MatRef<keel::f64>(in_buf, H, W), thickness, c,
             bright_polarity, keel::MutMatRef<keel::f64>(out_buf.as_mut_ref(), H, W),
-            scratch.allocator());
+            scratch.allocator()));
     }
     Dims outDims = is3d ? Dims{H, W, D} : Dims{H, W};
     return Value::fromBuffer(outDims, out_buf.as_ref(), ValueType::SINGLE, mr);

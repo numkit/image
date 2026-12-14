@@ -54,8 +54,8 @@ void checkDctmtxArgs(keel::f64 Nd)
 Value make_std_ellipses(stem::image::PhantomModel model, keel::Allocator *mr)
 {
     Value E = Value::matrix(10, 6, ValueType::DOUBLE, mr);
-    (void)stem::image::phantom_ellipses(
-        model, keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(E.doubleDataMut(), 60u), 10u, 6u));
+    keel::discard(stem::image::phantom_ellipses(
+        model, keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(E.doubleDataMut(), 60u), 10u, 6u)));
     return E;
 }
 
@@ -236,31 +236,57 @@ struct DeconvregResult {
     keel::f64 lagra = 0.0;
 };
 
-Value dct2Compute(const Value &A, keel::Allocator *mr)
+template <bool IsInverse>
+Value dct2Compute(const Value &A, const Value &m, const Value &n, keel::StringRef fn,
+                  keel::Allocator *mr)
 {
+    if (A.dims().is3D())
+        throw Error(keel::format("{}: input must be a 2-D matrix", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:mustBe2D", fn));
     const keel::usize H = A.dims().rows();
     const keel::usize W = A.dims().cols();
-    Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    if (H == 0 || W == 0) return out;
+    keel::usize outH = H;
+    keel::usize outW = W;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::dct_2d(
-        keel::MatRef<keel::f64>(A.viewDouble(scratch), H, W),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
-        scratch.allocator());
-    return out;
-}
 
-Value idct2Compute(const Value &A, keel::Allocator *mr)
-{
-    const keel::usize H = A.dims().rows();
-    const keel::usize W = A.dims().cols();
-    Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    if (H == 0 || W == 0) return out;
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::idct_2d(
-        keel::MatRef<keel::f64>(A.viewDouble(scratch), H, W),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
-        scratch.allocator());
+    if (!m.isUnset() && !m.isEmpty()) {
+        if (n.isUnset() || n.isEmpty()) {
+            if (!m.isNumeric() || m.numel() != 2u)
+                throw Error(keel::format("{}: size vector must be a 2-element [M N]", fn),
+                            0, 0, fn, "", keel::format("numkit:{}:badSize", fn));
+            const auto sv = m.viewDouble(scratch);
+            argcheck::expectedNonNegative(sv[0], 2, "M", fn);
+            argcheck::expectedNonNegative(sv[1], 2, "N", fn);
+            outH = keel::as<keel::usize>(argcheck::expectedInteger(sv[0], 2, "M", fn));
+            outW = keel::as<keel::usize>(argcheck::expectedInteger(sv[1], 2, "N", fn));
+        } else {
+            const keel::f64 md = argcheck::expectedReal(m, 2, "M", fn);
+            const keel::f64 nd = argcheck::expectedReal(n, 3, "N", fn);
+            argcheck::expectedNonNegative(md, 2, "M", fn);
+            argcheck::expectedNonNegative(nd, 3, "N", fn);
+            outH = keel::as<keel::usize>(argcheck::expectedInteger(md, 2, "M", fn));
+            outW = keel::as<keel::usize>(argcheck::expectedInteger(nd, 3, "N", fn));
+        }
+    }
+
+    Value out = Value::matrix(outH, outW, ValueType::DOUBLE, mr);
+    if (outH == 0u || outW == 0u) return out;
+
+    keel::MatRef<keel::f64> inRef(A.viewDouble(scratch), H, W);
+    keel::Array<keel::f64> work(scratch.allocator());
+    if (outH != H || outW != W) {
+        work.resize(outH * outW);
+        keel::MutMatRef<keel::f64> wRef(work.as_mut_ref(), outH, outW);
+        keel::discard(stem::image::crop_or_pad_2d_f64(inRef, wRef));
+        inRef = keel::MatRef<keel::f64>(work.as_ref(), outH, outW);
+    }
+    keel::MutMatRef<keel::f64> outRef(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), outH * outW),
+                                      outH, outW);
+    if constexpr (IsInverse) {
+        keel::discard(stem::image::idct_2d(inRef, outRef, scratch.allocator()));
+    } else {
+        keel::discard(stem::image::dct_2d(inRef, outRef, scratch.allocator()));
+    }
     return out;
 }
 
@@ -270,8 +296,8 @@ Value dctmtxCompute(keel::f64 Nd, keel::Allocator *mr)
     const keel::usize N = keel::as<keel::usize>(Nd);
     Value D = Value::matrix(N, N, ValueType::DOUBLE, mr);
     if (N == 0) return D;
-    (void)stem::image::dct_matrix(
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(D.doubleDataMut(), N * N), N, N));
+    keel::discard(stem::image::dct_matrix(
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(D.doubleDataMut(), N * N), N, N)));
     return D;
 }
 
@@ -282,10 +308,24 @@ Value integralImageCompute(const Value &I, keel::Allocator *mr)
     Value out = Value::matrix(H + 1, W + 1, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::integral_image_2d(
+    keel::discard(stem::image::integral_image_2d(
         keel::MatRef<keel::f64>(I.viewDouble(scratch), H, W),
         keel::MutMatRef<keel::f64>(
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1)), H + 1, W + 1));
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1)), H + 1, W + 1)));
+    return out;
+}
+
+Value integralImageRotatedCompute(const Value &I, keel::Allocator *mr)
+{
+    const keel::usize H = I.dims().rows();
+    const keel::usize W = I.dims().cols();
+    Value out = Value::matrix(H + 1, W + 2, ValueType::DOUBLE, mr);
+    if (H == 0 || W == 0) return out;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::discard(stem::image::integral_image_2d_rotated(
+        keel::MatRef<keel::f64>(I.viewDouble(scratch), H, W),
+        keel::MutMatRef<keel::f64>(
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 2)), H + 1, W + 2)));
     return out;
 }
 
@@ -298,11 +338,11 @@ Value integralImage3Compute(const Value &V, keel::Allocator *mr)
     Value out = Value::matrix3d(H + 1, W + 1, P + 1, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0 || P == 0) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::integral_image_3d(
+    keel::discard(stem::image::integral_image_3d(
         keel::VolRef<keel::f64>(V.viewDouble(scratch), H, W, P),
         keel::MutVolRef<keel::f64>(
             keel::MutArrayRef<keel::f64>(out.doubleDataMut(), (H + 1) * (W + 1) * (P + 1)),
-            H + 1, W + 1, P + 1));
+            H + 1, W + 1, P + 1)));
     return out;
 }
 
@@ -315,10 +355,10 @@ phantomCompute(const Value &model_or_E, keel::usize n, keel::Allocator *mr)
     const keel::usize nE = E.dims().rows();
     if (nE > 0) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        (void)stem::image::phantom_from_ellipses(
+        keel::discard(stem::image::phantom_from_ellipses(
             keel::MatRef<keel::f64>(E.viewDouble(scratch), nE, 6u),
             keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(head.doubleDataMut(), n * n), n, n),
-            scratch.allocator());
+            scratch.allocator()));
     }
     return {keel::move(head), keel::move(E)};
 }
@@ -413,9 +453,9 @@ Value psf2otfCompute(const Value &PSF, keel::ArrayRef<keel::usize> outsize, keel
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::c64> otf(outH * outW, keel::c64{0.0, 0.0}, scratch.allocator());
     if (inH > 0 && inW > 0) {
-        (void)stem::image::psf_to_otf(
+        keel::discard(stem::image::psf_to_otf(
             keel::MatRef<keel::f64>(PSF.viewDouble(scratch), inH, inW),
-            keel::MutMatRef<keel::c64>(otf.as_mut_ref(), outH, outW), scratch.allocator());
+            keel::MutMatRef<keel::c64>(otf.as_mut_ref(), outH, outW), scratch.allocator()));
     }
     return complex_or_real_value(otf.as_ref(), outH, outW, mr);
 }
@@ -429,9 +469,9 @@ Value otf2psfCompute(const Value &OTF, keel::ArrayRef<keel::usize> outsize, keel
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::c64> psf(outH * outW, keel::c64{0.0, 0.0}, scratch.allocator());
     if (inN > 0) {
-        (void)stem::image::otf_to_psf(
+        keel::discard(stem::image::otf_to_psf(
             keel::MatRef<keel::c64>(OTF.viewComplex(scratch), inH, inW),
-            keel::MutMatRef<keel::c64>(psf.as_mut_ref(), outH, outW), scratch.allocator());
+            keel::MutMatRef<keel::c64>(psf.as_mut_ref(), outH, outW), scratch.allocator()));
     }
     return complex_or_real_value(psf.as_ref(), outH, outW, mr);
 }
@@ -445,11 +485,15 @@ Value normxcorr2Compute(const Value &templ, const Value &img, keel::Allocator *m
     Value c_out = Value::matrix(outH, outW, ValueType::DOUBLE, mr);
     if (mH == 0 || mW == 0 || bH == 0 || bW == 0) return c_out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::normxcorr2(
-        keel::MatRef<keel::f64>(templ.viewDouble(scratch), mH, mW),
+    const auto tRef = templ.viewDouble(scratch);
+    if (stem::image::is_constant_f64(tRef))
+        throw Error("normxcorr2: template values cannot all be the same",
+                    0, 0, "normxcorr2", "", "numkit:normxcorr2:sameElementsInTemplate");
+    keel::discard(stem::image::normxcorr2(
+        keel::MatRef<keel::f64>(tRef, mH, mW),
         keel::MatRef<keel::f64>(img.viewDouble(scratch), bH, bW),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(c_out.doubleDataMut(), outH * outW), outH, outW),
-        scratch.allocator());
+        scratch.allocator()));
     return c_out;
 }
 
@@ -459,10 +503,10 @@ Value checkerboardCompute(keel::usize side, keel::usize M, keel::usize N, keel::
     const keel::usize W = 2 * N * side;
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     if (H == 0 || W == 0 || side == 0) return out;
-    (void)stem::image::checkerboard(
+    keel::discard(stem::image::checkerboard(
         side, M, N,
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
-        mr);
+        mr));
     return out;
 }
 
@@ -552,12 +596,12 @@ Value edgetaperCompute(const Value &I, const Value &PSF, keel::Allocator *mr)
     Value PSFd = to_double_unit(PSF, mr);
     const keel::usize H = Id.dims().rows(), W = Id.dims().cols();
     Value Jd = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    (void)stem::image::edgetaper_2d(
+    keel::discard(stem::image::edgetaper_2d(
         keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W),
         keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(PSFd.doubleData(), PSFd.numel()),
                                 PSFd.dims().rows(), PSFd.dims().cols()),
         keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Jd.doubleDataMut(), H * W), H, W),
-        mr);
+        mr));
     if (inT == ValueType::DOUBLE) return Jd;
     return real_back_to_class(Jd, inT, mr);
 }
@@ -624,28 +668,42 @@ keel::Array<keel::usize> parseOutsizeVec(const Value &outsize, keel::Allocator *
 
 Value integralImage(const Value &I, const Value &orient, keel::Allocator *mr)
 {
-    (void)orient;
-    return integralImageCompute(I, mr);
+    bool rotated = false;
+    if (!orient.isUnset() && !orient.isEmpty()) {
+        if (!orient.isText())
+            throw Error("integralImage: orientation must be 'upright' or 'rotated'",
+                        0, 0, "integralImage", "", "numkit:integralImage:badOrient");
+        keel::String s = orient.toString();
+        s.to_ascii_lower_in_place();
+        if (s == "rotated") rotated = true;
+        else if (s != "upright")
+            throw Error(keel::format("integralImage: unknown orientation '{}'", s),
+                        0, 0, "integralImage", "", "numkit:integralImage:badOrient");
+    }
+    return rotated ? integralImageRotatedCompute(I, mr) : integralImageCompute(I, mr);
 }
 
 Value integralImage3(const Value &V, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    (void)opts;
+    if (V.dims().ndim() > 3u)
+        throw Error("integralImage3: input must be at most 3-D",
+                    0, 0, "integralImage3", "", "numkit:integralImage3:expected3D");
+    if (!opts.empty() && !opts[0].isEmpty()) {
+        if (!opts[0].isText() || !opts[0].toString().as_ref().equals_ignore_ascii_case("upright"))
+            throw Error("integralImage3: orientation must be 'upright'",
+                        0, 0, "integralImage3", "", "numkit:integralImage3:badOrient");
+    }
     return integralImage3Compute(V, mr);
 }
 
 Value dct2(const Value &A, const Value &m, const Value &n, keel::Allocator *mr)
 {
-    (void)m;
-    (void)n;
-    return dct2Compute(A, mr);
+    return dct2Compute<false>(A, m, n, "dct2", mr);
 }
 
 Value idct2(const Value &B, const Value &m, const Value &n, keel::Allocator *mr)
 {
-    (void)m;
-    (void)n;
-    return idct2Compute(B, mr);
+    return dct2Compute<true>(B, m, n, "idct2", mr);
 }
 
 Value dctmtx(const Value &n, keel::Allocator *mr)
@@ -839,6 +897,60 @@ Value checkerboard(const Value &side, const Value &m, const Value &n, keel::Allo
             argcheck::expectedReal(n, 3, "N", "checkerboard"), 3, "N", "checkerboard"));
     }
     return checkerboardCompute(sideVal, mVal, nVal, mr);
+}
+
+void radon(const Value &I, const Value &theta, const Value &nOpt,
+           keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    if (outs.empty()) return;
+    internal::requireImageClass(I, "radon", "I", 1, internal::ImgClasses::FloatIntLog);
+    const auto &d = I.dims();
+    if (d.is3D() && d.pages() != 1u)
+        throw Error("radon: I must be a 2-D image",
+                    0, 0, "radon", "", "numkit:radon:rank");
+
+    keel::usize reqN = 0u;
+    if (!nOpt.isUnset() && !nOpt.isEmpty()) {
+        reqN = keel::as<keel::usize>(argcheck::expectedPositiveInteger(
+            argcheck::expectedReal(nOpt, 3, "n", "radon"), 3, "n", "radon"));
+    }
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::f64> defTheta(scratch.allocator());
+    keel::ArrayRef<keel::f64> thetaRef;
+    if (theta.isUnset() || theta.isEmpty()) {
+        defTheta.resize(180u);
+        keel::iota(defTheta.as_mut_ref(), 0.0);
+        thetaRef = defTheta.as_ref();
+    } else {
+        if (!theta.isNumeric() || theta.isComplex())
+            throw Error("radon: THETA must be a real numeric vector",
+                        0, 0, "radon", "", "numkit:radon:theta");
+        thetaRef = theta.viewDouble(scratch);
+    }
+
+    const keel::usize H = d.rows();
+    const keel::usize W = d.cols();
+    const auto info = stem::image::radon_output_info(H, W, reqN);
+    const keel::usize nBins = info.num_bins;
+    const keel::usize nAngles = thetaRef.size();
+
+    Value R = Value::matrix(nBins, nAngles, ValueType::DOUBLE, mr);
+    Value xp = (outs.size() >= 2u) ? Value::matrix(nBins, 1u, ValueType::DOUBLE, mr) : Value();
+
+    if (H > 0u && W > 0u && nAngles > 0u) {
+        keel::MutArrayRef<keel::f64> xpRef = (outs.size() >= 2u)
+            ? keel::MutArrayRef<keel::f64>(xp.doubleDataMut(), nBins)
+            : keel::MutArrayRef<keel::f64>();
+        keel::discard(stem::image::radon_2d(
+            keel::MatRef<keel::f64>(I.viewDouble(scratch), H, W),
+            thetaRef, reqN,
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(R.doubleDataMut(), nBins * nAngles), nBins, nAngles),
+            xpRef));
+    }
+
+    outs[0] = keel::move(R);
+    if (outs.size() >= 2u) outs[1] = keel::move(xp);
 }
 
 } // namespace numkit::image

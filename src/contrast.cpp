@@ -12,6 +12,7 @@
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
+#include <keel/static_array.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
 #include <keel/vmath.h>
@@ -34,6 +35,7 @@ namespace {
 inline keel::i32 default_nbins(const Value &I)
 {
     const ValueType t = I.type();
+    if (t == ValueType::LOGICAL) return 2;
     if (t == ValueType::UINT8) return 256;
     if (t == ValueType::UINT16) return 65536;
     return 64;
@@ -129,9 +131,41 @@ Value graysliceQuantize(const Value &I, keel::ArrayRef<keel::f64> thresh,
 }
 
 keel::Tuple<Value, Value>
-imhistCore(const Value &I, keel::i32 n, keel::Allocator *mr)
+imhistCore(const Value &I, const Value &nOpt, keel::Allocator *mr)
 {
-    if (n <= 0) n = default_nbins(I);
+    internal::requireImageClass(I, "imhist", "I", 1, internal::ImgClasses::FloatIntLog);
+    if (!nOpt.isUnset() && !nOpt.isEmpty() && !nOpt.isScalar()) {
+        const auto &dn = nOpt.dims();
+        if (dn.is3D() || dn.cols() != 3u || !nOpt.isNumeric() || nOpt.isComplex())
+            throw Error("imhist: second argument must be bin count scalar or Kx3 colormap",
+                        0, 0, "imhist", "", "numkit:imhist:arg2");
+        const keel::usize K = dn.rows();
+        if (K == 0u || K > 65536u)
+            throw Error("imhist: colormap must have 1 to 65536 rows",
+                        0, 0, "imhist", "", "numkit:imhist:cmap");
+        Value c = Value::matrix(K, 1u, ValueType::DOUBLE, mr);
+        Value x = Value::matrix(K, 1u, ValueType::DOUBLE, mr);
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const bool isZeroBased = isIntegerType(I.type());
+        keel::discard(stem::image::imhist_indexed(
+            I.viewDouble(scratch), isZeroBased, K,
+            keel::MutArrayRef<keel::f64>(c.doubleDataMut(), K),
+            keel::MutArrayRef<keel::f64>(x.doubleDataMut(), K)));
+        return keel::make_tuple(keel::move(c), keel::move(x));
+    }
+
+    keel::i32 n = default_nbins(I);
+    if (!nOpt.isUnset() && !nOpt.isEmpty()) {
+        if (!nOpt.isNumeric() || nOpt.isComplex() || nOpt.numel() != 1u)
+            throw Error("imhist: N must be a positive integer scalar",
+                        0, 0, "imhist", "", "numkit:imhist:n");
+        const keel::f64 nv = nOpt.toScalar();
+        if (!keel::is_finite(nv) || nv < 1.0 || nv != keel::floor(nv))
+            throw Error("imhist: N must be a positive integer scalar",
+                        0, 0, "imhist", "", "numkit:imhist:n");
+        n = keel::as<keel::i32>(nv);
+    }
+
     const keel::usize nu = keel::as<keel::usize>(n);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
@@ -150,15 +184,20 @@ imhistCore(const Value &I, keel::i32 n, keel::Allocator *mr)
     return keel::make_tuple(keel::move(c), keel::move(x));
 }
 
-Value stretchlimCore(const Value &I, keel::f64 low_tol, keel::f64 high_tol, keel::Allocator *mr)
+Value stretchlimCore(const Value &I, keel::f64 low_tol, keel::f64 high_tol,
+                     bool allowRgb, keel::Allocator *mr)
 {
     internal::requireImageClass(I, "stretchlim", "I", 1, internal::ImgClasses::FloatInt);
     internal::requireNonemptyImage(I, "stretchlim", "I", 1);
+    if (!keel::is_finite(low_tol) || !keel::is_finite(high_tol) ||
+        low_tol < 0.0 || high_tol > 1.0 || low_tol >= high_tol)
+        throw Error("stretchlim: tolerance must satisfy 0 <= low < high <= 1",
+                    0, 0, "stretchlim", "", "numkit:stretchlim:tolRange");
 
     const auto &d = I.dims();
-    const bool is_rgb = d.is3D() && d.pages() == 3;
-    const keel::usize plane = d.is3D() ? d.rows() * d.cols() : I.numel();
-    const keel::usize channels = is_rgb ? 3 : 1;
+    const bool is_rgb = allowRgb && d.is3D() && d.pages() == 3u;
+    const keel::usize plane = is_rgb ? (d.rows() * d.cols()) : I.numel();
+    const keel::usize channels = is_rgb ? 3u : 1u;
     const keel::i32 nbins = (I.type() == ValueType::UINT8) ? 256 : 65536;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -166,11 +205,127 @@ Value stretchlimCore(const Value &I, keel::f64 low_tol, keel::f64 high_tol, keel
     const keel::ArrayRef<keel::f64> unit(Iu.doubleData(), plane * channels);
 
     Value out = Value::matrix(2, channels, ValueType::DOUBLE, mr);
-    (void)stem::image::stretchlim_unit(
+    keel::discard(stem::image::stretchlim_unit(
         keel::VolRef<keel::f64>(unit, plane, 1u, channels), nbins, low_tol, high_tol,
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 2 * channels),
-        scratch.allocator());
+        scratch.allocator()));
     return out;
+}
+
+void parseAdjustBounds(const Value &v, keel::usize channels, keel::f64 lo[3], keel::f64 hi[3],
+                       bool checkStrictOrder, const char *errSuffix, const char *fn)
+{
+    if (!v.isNumeric() || v.isComplex())
+        throw Error(keel::format("{}: intensity bounds must be real numeric", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:{}", fn, errSuffix));
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    const auto vv = v.viewDouble(scratch);
+    if (v.numel() == 2u) {
+        if (!keel::is_finite(vv[0]) || !keel::is_finite(vv[1]) ||
+            vv[0] < 0.0 || vv[0] > 1.0 || vv[1] < 0.0 || vv[1] > 1.0 ||
+            (checkStrictOrder && vv[0] >= vv[1]))
+            throw Error(keel::format("{}: bounds must lie in [0, 1] with low < high", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:{}", fn, errSuffix));
+        keel::fill_n(lo, channels, vv[0]);
+        keel::fill_n(hi, channels, vv[1]);
+        return;
+    }
+    if (channels == 3u && v.dims().rows() == 2u && v.dims().cols() == 3u) {
+        static constexpr keel::StaticArray<keel::usize, 3> kCh{0u, 1u, 2u};
+        keel::for_each(keel::ArrayRef<keel::usize>(kCh.data(), 3u), [&](keel::usize c) {
+            const keel::f64 a = vv[2u * c];
+            const keel::f64 b = vv[2u * c + 1u];
+            if (!keel::is_finite(a) || !keel::is_finite(b) ||
+                a < 0.0 || a > 1.0 || b < 0.0 || b > 1.0 ||
+                (checkStrictOrder && a >= b))
+                throw Error(keel::format("{}: per-channel bounds must lie in [0, 1] with low < high", fn),
+                            0, 0, fn, "", keel::format("numkit:{}:{}", fn, errSuffix));
+            lo[c] = a;
+            hi[c] = b;
+        });
+        return;
+    }
+    throw Error(keel::format("{}: bounds must be 2-element vector or 2x3 matrix", fn),
+                0, 0, fn, "", keel::format("numkit:{}:{}", fn, errSuffix));
+}
+
+Value imadjustCore(const Value &I, const Value &lowHighIn, const Value &lowHighOut,
+                   const Value &gammaVal, bool allowRgb, const char *fn, keel::Allocator *mr)
+{
+    internal::requireImageClass(I, fn, "I", 1, internal::ImgClasses::FloatInt);
+    const auto &d = I.dims();
+    const bool isRgb3d = allowRgb && d.is3D() && d.pages() == 3u;
+    const bool has3ColArgs = (!lowHighIn.isUnset() && lowHighIn.dims().rows() == 2u && lowHighIn.dims().cols() == 3u) ||
+                             (!lowHighOut.isUnset() && lowHighOut.dims().rows() == 2u && lowHighOut.dims().cols() == 3u) ||
+                             (!gammaVal.isUnset() && gammaVal.numel() == 3u);
+    const bool isCmap3Col = allowRgb && !d.is3D() && d.cols() == 3u && has3ColArgs;
+    const keel::usize channels = (isRgb3d || isCmap3Col) ? 3u : 1u;
+
+    keel::f64 lo_in[3]  = {0.0, 0.0, 0.0};
+    keel::f64 hi_in[3]  = {1.0, 1.0, 1.0};
+    keel::f64 lo_out[3] = {0.0, 0.0, 0.0};
+    keel::f64 hi_out[3] = {1.0, 1.0, 1.0};
+    keel::f64 gam[3]    = {1.0, 1.0, 1.0};
+
+    if (lowHighIn.isUnset()) {
+        Value lim = stretchlimCore(I, 0.01, 0.99, isRgb3d, mr);
+        const keel::f64 *ld = lim.doubleData();
+        if (isRgb3d && lim.dims().cols() == 3u) {
+            lo_in[0] = ld[0]; hi_in[0] = ld[1];
+            lo_in[1] = ld[2]; hi_in[1] = ld[3];
+            lo_in[2] = ld[4]; hi_in[2] = ld[5];
+        } else {
+            keel::fill_n(lo_in, channels, ld[0]);
+            keel::fill_n(hi_in, channels, ld[1]);
+        }
+    } else if (!lowHighIn.isEmpty()) {
+        parseAdjustBounds(lowHighIn, channels, lo_in, hi_in, true, "inRange", fn);
+    }
+
+    if (!lowHighOut.isUnset() && !lowHighOut.isEmpty())
+        parseAdjustBounds(lowHighOut, channels, lo_out, hi_out, false, "outRange", fn);
+
+    if (!gammaVal.isUnset() && !gammaVal.isEmpty()) {
+        if (!gammaVal.isNumeric() || gammaVal.isComplex())
+            throw Error(keel::format("{}: gamma must be positive real", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:gammaType", fn));
+        if (gammaVal.numel() == 1u) {
+            const keel::f64 g = gammaVal.toScalar();
+            if (!keel::is_finite(g) || g <= 0.0)
+                throw Error(keel::format("{}: gamma must be positive", fn),
+                            0, 0, fn, "", keel::format("numkit:{}:gammaRange", fn));
+            keel::fill_n(gam, channels, g);
+        } else if (channels == 3u && gammaVal.numel() == 3u) {
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            const auto gv = gammaVal.viewDouble(scratch);
+            static constexpr keel::StaticArray<keel::usize, 3> kCh{0u, 1u, 2u};
+            keel::for_each(keel::ArrayRef<keel::usize>(kCh.data(), 3u), [&](keel::usize c) {
+                if (!keel::is_finite(gv[c]) || gv[c] <= 0.0)
+                    throw Error(keel::format("{}: gamma must be positive", fn),
+                                0, 0, fn, "", keel::format("numkit:{}:gammaRange", fn));
+                gam[c] = gv[c];
+            });
+        } else {
+            throw Error(keel::format("{}: invalid gamma size", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:gammaShape", fn));
+        }
+    }
+
+    const keel::usize N = I.numel();
+    if (N == 0u) return allocSameShape(I, I.type(), mr);
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const Value Iu = detail::im2double(I, scratch.allocator());
+    keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
+    const keel::usize plane = N / channels;
+    static constexpr keel::StaticArray<keel::usize, 3> kCh{0u, 1u, 2u};
+    keel::for_each(keel::ArrayRef<keel::usize>(kCh.data(), channels), [&](keel::usize ch) {
+        const keel::usize off = ch * plane;
+        keel::discard(stem::image::imadjust_unit(
+            {Iu.doubleData() + off, plane}, lo_in[ch], hi_in[ch], lo_out[ch], hi_out[ch], gam[ch],
+            keel::MutArrayRef<keel::f64>(out_u.data() + off, plane)));
+    });
+    return unitBufferToImageClass(I.dims(), out_u.as_ref(), I.type(), mr);
 }
 
 } // anonymous
@@ -183,7 +338,7 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
 {
     internal::requireImageClass(I, "imadjust", "I", 1, internal::ImgClasses::FloatInt);
     if (keel::is_nan(low_in) || keel::is_nan(high_in)) {
-        Value lim = stretchlimCore(I, 0.01, 0.99, mr);
+        Value lim = stretchlimCore(I, 0.01, 0.99, true, mr);
         if (keel::is_nan(low_in))  low_in  = lim.doubleData()[0];
         if (keel::is_nan(high_in)) high_in = lim.doubleData()[1];
     }
@@ -194,8 +349,8 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    (void)stem::image::imadjust_unit({Iu.doubleData(), N}, low_in, high_in, low_out, high_out, gamma,
-                                     out_u.as_mut_ref());
+    keel::discard(stem::image::imadjust_unit({Iu.doubleData(), N}, low_in, high_in, low_out, high_out, gamma,
+                                     out_u.as_mut_ref()));
     return unitBufferToImageClass(I.dims(), out_u.as_ref(), I.type(), mr);
 }
 
@@ -203,17 +358,52 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
 
 namespace {
 
-Value histeqCore(const Value &I, keel::i32 n, keel::Allocator *mr)
+keel::Tuple<Value, Value>
+histeqCore(const Value &I, const Value &arg2, keel::Allocator *mr)
 {
-    if (n <= 0) n = 64;
+    internal::requireImageClass(I, "histeq", "I", 1, internal::ImgClasses::FloatInt);
+    const keel::i32 npts = (I.type() == ValueType::UINT16 || I.type() == ValueType::INT16) ? 65536 : 256;
     const keel::usize N = I.numel();
-    if (N == 0u) return allocSameShape(I, I.type(), mr);
-
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+
+    keel::Array<keel::f64> hgramBuf(scratch.allocator());
+    if (arg2.isUnset() || arg2.isEmpty()) {
+        hgramBuf.resize(64u, 1.0);
+    } else if (arg2.numel() == 1u) {
+        if (!arg2.isNumeric() || arg2.isComplex())
+            throw Error("histeq: N must be an integer >= 2", 0, 0, "histeq", "", "numkit:histeq:n");
+        const keel::f64 nv = arg2.toScalar();
+        if (!keel::is_finite(nv) || nv < 2.0 || nv != keel::floor(nv))
+            throw Error("histeq: N must be an integer >= 2", 0, 0, "histeq", "", "numkit:histeq:n");
+        hgramBuf.resize(keel::as<keel::usize>(nv), 1.0);
+    } else if (!arg2.dims().is3D() && (arg2.dims().rows() == 1u || arg2.dims().cols() == 1u)) {
+        if (!arg2.isNumeric() || arg2.isComplex() || arg2.numel() < 2u)
+            throw Error("histeq: hgram must be a non-negative real vector of length >= 2",
+                        0, 0, "histeq", "", "numkit:histeq:hgram");
+        const auto hv = arg2.viewDouble(scratch);
+        hgramBuf.resize(hv.size(), 0.0);
+        keel::copy_n(hv.data(), hv.size(), hgramBuf.data());
+    } else if (!arg2.dims().is3D() && arg2.dims().cols() == 3u) {
+        throw Error("histeq: indexed colormap form not implemented in Wave 4B-2a",
+                    0, 0, "histeq", "", "numkit:histeq:cmapNotImpl");
+    } else {
+        throw Error("histeq: invalid second argument", 0, 0, "histeq", "", "numkit:histeq:arg2");
+    }
+
     const Value Iu = detail::im2double(I, scratch.allocator());
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    (void)stem::image::histeq_unit({Iu.doubleData(), N}, n, out_u.as_mut_ref(), scratch.allocator());
-    return unitBufferToImageClass(I.dims(), out_u.as_ref(), I.type(), mr);
+    Value T = Value::matrix(1u, keel::as<keel::usize>(npts), ValueType::DOUBLE, mr);
+    const auto err = stem::image::histeq_match_hgram(
+        {Iu.doubleData(), N}, hgramBuf.as_ref(), npts, out_u.as_mut_ref(),
+        keel::MutArrayRef<keel::f64>(T.doubleDataMut(), keel::as<keel::usize>(npts)),
+        scratch.allocator());
+    if (err.is_err())
+        throw Error("histeq: hgram must be finite, non-negative, and have positive sum",
+                    0, 0, "histeq", "", "numkit:histeq:hgram");
+
+    Value J = (N == 0u) ? allocSameShape(I, I.type(), mr)
+                        : unitBufferToImageClass(I.dims(), out_u.as_ref(), I.type(), mr);
+    return keel::make_tuple(keel::move(J), keel::move(T));
 }
 
 } // anonymous
@@ -251,10 +441,10 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
     claheOpts.class_hi = classHi;
     claheOpts.range_original = rangeOriginal;
 
-    (void)stem::image::clahe_2d(
+    keel::discard(stem::image::clahe_2d(
         src, claheOpts,
         keel::MutMatRef<keel::f64>(outImg.as_mut_ref(), H, W),
-        arena.allocator());
+        arena.allocator()));
 
     if (outType == ValueType::LOGICAL) {
         Value result = Value::matrix(H, W, ValueType::LOGICAL, mr);
@@ -284,7 +474,10 @@ otsuthreshCore(const Value &counts_v, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto c = counts_v.viewDouble(scratch);
     const auto r = stem::image::otsu_threshold(c, scratch.allocator());
-    const auto otsu = r.value_or(stem::image::OtsuResult{});
+    if (r.is_err())
+        throw Error("otsuthresh: histogram counts must be finite and non-negative",
+                    0, 0, "otsuthresh", "", "numkit:otsuthresh:counts");
+    const auto otsu = *r;
     const keel::f64 thresh = (L > 1) ? (otsu.bin_level / keel::as<keel::f64>(L - 1)) : 0.0;
     return keel::make_tuple(Value::scalar(thresh, mr), Value::scalar(otsu.effectiveness, mr));
 }
@@ -293,13 +486,14 @@ keel::Tuple<Value, Value>
 graythreshCore(const Value &I, keel::Allocator *mr)
 {
     internal::requireImageClass(I, "graythresh", "I", 1, internal::ImgClasses::FloatInt);
-    auto [counts, _] = imhistCore(I, 256, mr);
+    auto [counts, _] = imhistCore(I, Value::scalar(256.0), mr);
     return otsuthreshCore(counts, mr);
 }
 
 keel::Tuple<Value, Value>
 multithreshCore(const Value &I, keel::i32 N, keel::Allocator *mr)
 {
+    internal::requireImageClass(I, "multithresh", "I", 1, internal::ImgClasses::FloatInt);
     if (N > 5)
         throw Error("multithresh: N > 5 not supported (exhaustive search would be too slow)",
                     0, 0, "multithresh", "", "numkit:multithresh:tooMany");
@@ -311,12 +505,11 @@ multithreshCore(const Value &I, keel::i32 N, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto raw = I.viewDouble(scratch);
 
-    Value t_out = Value::matrix(1, keel::as<keel::usize>(N), ValueType::DOUBLE, mr);
+    keel::Array<keel::f64> t_buf(keel::as<keel::usize>(N), 0.0, scratch.allocator());
     const auto em_res = stem::image::multithresh_otsu(
-        raw, N, isInt,
-        keel::MutArrayRef<keel::f64>(t_out.doubleDataMut(), keel::as<keel::usize>(N)),
-        scratch.allocator());
+        raw, N, isInt, t_buf.as_mut_ref(), scratch.allocator());
     const keel::f64 em = em_res.value_or(0.0);
+    Value t_out = Value::fromBuffer(Dims{1u, keel::as<keel::usize>(N)}, t_buf.as_ref(), ty, mr);
     return keel::make_tuple(keel::move(t_out), Value::scalar(em, mr));
 }
 
@@ -364,24 +557,38 @@ Value imquantizeCore(const Value &I, const Value &levels, keel::Allocator *mr)
     const keel::usize N = I.numel();
     Value out = allocSameShape(I, ValueType::DOUBLE, mr);
     if (N == 0u) return out;
-    const Value Iu = detail::im2double(I, scratch.allocator());
     stem::image::imquantize_levels(
-        keel::ArrayRef<keel::f64>(Iu.doubleData(), N), lv.as_ref(),
+        I.viewDouble(scratch), lv.as_ref(),
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
     return out;
 }
 
 Value imhistmatchCore(const Value &I, const Value &ref, keel::i32 nbins,
-                      Value *hgramOut, keel::Allocator *mr)
+                      bool isPolynomial, bool allowRgb, Value *hgramOut, keel::Allocator *mr)
 {
-    if (nbins <= 0) nbins = 64;
-    if (nbins < 2) nbins = 2;
+    const char *fn = allowRgb ? "imhistmatch" : "imhistmatchn";
+    internal::requireImageClass(I, fn, "A", 1, internal::ImgClasses::FloatInt);
+    internal::requireImageClass(ref, fn, "ref", 2, internal::ImgClasses::FloatInt);
+    keel::unused(isPolynomial);
+
+    if (nbins == 0) nbins = 64;
+    if (nbins < 2)
+        throw Error(keel::format("{}: N must be >= 2", fn), 0, 0, fn, "", keel::format("numkit:{}:nbins", fn));
+
+    const auto &dI = I.dims();
+    const auto &dR = ref.dims();
+    const bool iRgb = allowRgb && dI.is3D() && dI.pages() == 3u;
+    const bool rRgb = allowRgb && dR.is3D() && dR.pages() == 3u;
+    const keel::usize channels = iRgb ? 3u : 1u;
 
     const keel::usize Ni = I.numel();
     const keel::usize Nr = ref.numel();
-    if (Ni == 0 || Nr == 0) {
-        if (hgramOut) *hgramOut = Value::matrix(1, keel::as<keel::usize>(nbins), ValueType::DOUBLE, mr);
-        return Value::matrix(I.dims().rows(), I.dims().cols(), I.type(), mr);
+    if (Ni == 0u || Nr == 0u) {
+        if (hgramOut) {
+            *hgramOut = iRgb ? Value::matrix(keel::as<keel::usize>(nbins), 3u, ValueType::DOUBLE, mr)
+                             : Value::matrix(1u, keel::as<keel::usize>(nbins), ValueType::DOUBLE, mr);
+        }
+        return Value::forDims(dI, I.type(), mr);
     }
 
     const ValueType itype = I.type();
@@ -394,51 +601,75 @@ Value imhistmatchCore(const Value &I, const Value &ref, keel::i32 nbins,
     keel::Array<keel::f64> out_u(Ni, 0.0, scratch.allocator());
 
     Value hg;
-    keel::MutArrayRef<keel::f64> hg_ref;
     if (hgramOut) {
-        hg = Value::matrix(1, keel::as<keel::usize>(nbins), ValueType::DOUBLE, mr);
-        hg_ref = keel::MutArrayRef<keel::f64>(hg.doubleDataMut(), keel::as<keel::usize>(nbins));
+        hg = iRgb ? Value::matrix(keel::as<keel::usize>(nbins), 3u, ValueType::DOUBLE, mr)
+                  : Value::matrix(1u, keel::as<keel::usize>(nbins), ValueType::DOUBLE, mr);
     }
 
-    (void)stem::image::imhistmatch_unit({Iu.doubleData(), Ni}, {refU.doubleData(), Nr}, npts, nbins,
-                                        out_u.as_mut_ref(), hg_ref, scratch.allocator());
+    const keel::usize iPlane = iRgb ? (dI.rows() * dI.cols()) : Ni;
+    const keel::usize rPlane = rRgb ? (dR.rows() * dR.cols()) : Nr;
+    const keel::usize nbU = keel::as<keel::usize>(nbins);
+    static constexpr keel::StaticArray<keel::usize, 3> kCh{0u, 1u, 2u};
+    keel::for_each(keel::ArrayRef<keel::usize>(kCh.data(), channels), [&](keel::usize ch) {
+        const keel::usize iOff = ch * iPlane;
+        const keel::usize rOff = rRgb ? (ch * rPlane) : 0u;
+        keel::MutArrayRef<keel::f64> hgRef = hgramOut
+            ? keel::MutArrayRef<keel::f64>(hg.doubleDataMut() + ch * nbU, nbU)
+            : keel::MutArrayRef<keel::f64>{};
+        keel::discard(stem::image::imhistmatch_unit(
+            {Iu.doubleData() + iOff, iPlane}, {refU.doubleData() + rOff, rPlane},
+            npts, nbins,
+            keel::MutArrayRef<keel::f64>(out_u.data() + iOff, iPlane),
+            hgRef, scratch.allocator()));
+    });
 
-    Value out = unitBufferToImageClass(I.dims(), out_u.as_ref(), itype, mr);
+    Value out = unitBufferToImageClass(dI, out_u.as_ref(), itype, mr);
     if (hgramOut) *hgramOut = keel::move(hg);
     return out;
 }
 
-Value adaptthreshCore(const Value &I, keel::f64 sensitivity, keel::i32 neighborhood,
-                      keel::StringRef statistic, keel::Allocator *mr)
+Value adaptthreshCore(const Value &I, keel::f64 sensitivity,
+                      keel::i32 nh_r, keel::i32 nh_c, keel::i32 nh_p,
+                      stem::image::AdaptThreshStat stat, bool darkForeground,
+                      keel::Allocator *mr)
 {
     internal::requireImageClass(I, "adaptthresh", "I", 1, internal::ImgClasses::FloatInt);
-    if (!(sensitivity >= 0.0 && sensitivity <= 1.0))
+    if (!keel::is_finite(sensitivity) || sensitivity < 0.0 || sensitivity > 1.0)
         throw Error("adaptthresh: sensitivity must be in [0, 1]",
                     0, 0, "adaptthresh", "", "numkit:adaptthresh:sens");
 
-    const keel::StringRef s = statistic.empty() ? keel::StringRef("mean") : statistic;
-    bool is_gauss = false;
-    if (s.equals_ignore_ascii_case("mean") || s == "MEAN")             is_gauss = false;
-    else if (s.equals_ignore_ascii_case("gaussian") || s == "GAUSSIAN") is_gauss = true;
-    else
-        throw Error("adaptthresh: statistic must be 'mean' or 'gaussian'",
-                    0, 0, "adaptthresh", "", "numkit:adaptthresh:stat");
+    const auto &d = I.dims();
+    if (d.ndim() > 3u)
+        throw Error("adaptthresh: input must be 2-D or 3-D",
+                    0, 0, "adaptthresh", "", "numkit:adaptthresh:shape");
+    const keel::usize H = d.rows();
+    const keel::usize W = d.cols();
+    const keel::usize P = d.is3D() ? d.pages() : 1u;
+    Value T = Value::forDims(d, ValueType::DOUBLE, mr);
+    if (H == 0u || W == 0u || P == 0u) return T;
 
-    const keel::usize H = I.dims().rows();
-    const keel::usize W = I.dims().cols();
-    Value T = Value::matrix(H, W, ValueType::DOUBLE, mr);
-    if (H == 0 || W == 0) return T;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
-    (void)stem::image::adaptthresh_2d(
-        keel::MatRef<keel::f64>({Iu.doubleData(), H * W}, H, W), sensitivity, neighborhood, is_gauss,
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(T.doubleDataMut(), H * W), H, W),
+    const auto err = stem::image::adaptthresh_nd(
+        keel::VolRef<keel::f64>({Iu.doubleData(), H * W * P}, H, W, P),
+        sensitivity, nh_r, nh_c, nh_p, stat, darkForeground,
+        keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(T.doubleDataMut(), H * W * P), H, W, P),
         scratch.allocator());
+    if (err.is_err())
+        throw Error("adaptthresh: invalid parameters", 0, 0, "adaptthresh", "", "numkit:adaptthresh:param");
     return T;
 }
 
-Value imflatfieldCore(const Value &I, keel::f64 sigma, const Value &mask, keel::Allocator *mr)
+Value imflatfieldCore(const Value &I, keel::f64 sigma_r, keel::f64 sigma_c,
+                      keel::i32 fsize_r, keel::i32 fsize_c,
+                      const Value &mask, keel::Allocator *mr)
 {
+    internal::requireImageClass(I, "imflatfield", "I", 1, internal::ImgClasses::FloatInt);
+    if (!keel::is_finite(sigma_r) || !(sigma_r > 0.0) ||
+        !keel::is_finite(sigma_c) || !(sigma_c > 0.0))
+        throw Error("imflatfield: sigma must be positive and finite",
+                    0, 0, "imflatfield", "", "numkit:imflatfield:sigma");
+
     const ValueType classin = I.type();
     const auto &d = I.dims();
     const keel::usize H = d.rows();
@@ -464,9 +695,12 @@ Value imflatfieldCore(const Value &I, keel::f64 sigma, const Value &mask, keel::
                                                 : keel::MatRef<keel::u8>(mask_u8.as_ref(), H, W);
 
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    (void)stem::image::flatfield_2d(
-        keel::VolRef<keel::f64>({Iu.doubleData(), N}, H, W, pages), sigma, mask_ref,
+    const auto err = stem::image::flatfield_2d_ex(
+        keel::VolRef<keel::f64>({Iu.doubleData(), N}, H, W, pages),
+        sigma_r, sigma_c, fsize_r, fsize_c, mask_ref,
         keel::MutVolRef<keel::f64>(out_u.as_mut_ref(), H, W, pages), scratch.allocator());
+    if (err.is_err())
+        throw Error("imflatfield: invalid filter parameters", 0, 0, "imflatfield", "", "numkit:imflatfield:param");
     return unitBufferToImageClass(d, out_u.as_ref(), classin, mr);
 }
 
@@ -498,20 +732,21 @@ Value wcodematCore(const Value &X, keel::i32 nb, keel::StringRef opt, keel::i32 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto xv = X.viewDouble(scratch);
     keel::MutArrayRef<keel::f64> od_ref(out.doubleDataMut(), N);
-    (void)stem::image::wcodemat(
+    keel::discard(stem::image::wcodemat(
         keel::VolRef<keel::f64>(xv, H, W, P), nb, mode, absol != 0,
-        keel::MutVolRef<keel::f64>(od_ref, H, W, P));
+        keel::MutVolRef<keel::f64>(od_ref, H, W, P)));
     stem::image::add_scalar(od_ref, 1.0);
     return out;
 }
 
 Value entropyCore(const Value &I, keel::i32 nbins, keel::Allocator *mr)
 {
+    internal::requireImageClass(I, "entropy", "I", 1, internal::ImgClasses::FloatIntLog);
     const bool isLogical = (I.type() == ValueType::LOGICAL);
     if (nbins <= 0) nbins = isLogical ? 2 : 256;
 
     Value Iu = isLogical ? I : detail::im2uint8(I, mr);
-    auto [counts, _bins] = imhistCore(Iu, nbins, mr);
+    auto [counts, _bins] = imhistCore(Iu, Value::scalar(keel::as<keel::f64>(nbins)), mr);
     const keel::f64 h = stem::image::shannon_entropy(
         keel::ArrayRef<keel::f64>(counts.doubleData(), keel::as<keel::usize>(nbins)));
     return Value::scalar(h, mr);
@@ -536,16 +771,10 @@ Value graysliceCountCore(const Value &I, keel::i32 N, keel::Allocator *mr)
 
 Value graysliceLevelsCore(const Value &I, keel::ArrayRef<keel::f64> levels, keel::Allocator *mr)
 {
-    const ValueType ct = I.type();
-    const bool isFloat = isFloatType(ct);
     const keel::usize M = levels.size();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> thresh(levels, scratch.allocator());
     keel::sort(thresh.begin(), thresh.end());
-    if (isFloat && I.numel() > 0u) {
-        stem::image::clamp_thresholds_to_image_minmax(
-            I.viewDouble(scratch), thresh.as_mut_ref());
-    }
     return graysliceQuantize(I, thresh.as_ref(), M + 1u, mr);
 }
 
@@ -553,20 +782,63 @@ Value graysliceLevelsCore(const Value &I, keel::ArrayRef<keel::f64> levels, keel
 
 void imhist(const Value &I, const Value &nOpt, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    const keel::i32 n = (!nOpt.isUnset() && !nOpt.isEmpty()) ? keel::as<keel::i32>(nOpt.toScalar()) : 0;
-    auto [c, x] = imhistCore(I, n, mr);
+    auto [c, x] = imhistCore(I, nOpt, mr);
     if (!outs.empty()) outs[0] = keel::move(c);
     if (outs.size() >= 2u) outs[1] = keel::move(x);
 }
+
+namespace {
+
+void parseHistmatchArgs(keel::ArrayRef<Value> opts, const char *fn,
+                        keel::i32 &nbins, bool &isPolynomial)
+{
+    nbins = 64;
+    isPolynomial = false;
+    keel::usize nvStart = 0u;
+    if (!opts.empty() && !opts[0].isText()) {
+        if (!opts[0].isEmpty()) {
+            if (!opts[0].isNumeric() || opts[0].isComplex() || opts[0].numel() != 1u)
+                throw Error(keel::format("{}: N must be a positive integer scalar", fn),
+                            0, 0, fn, "", keel::format("numkit:{}:nbins", fn));
+            const keel::f64 nv = opts[0].toScalar();
+            if (!keel::is_finite(nv) || nv < 2.0 || nv != keel::floor(nv))
+                throw Error(keel::format("{}: N must be an integer >= 2", fn),
+                            0, 0, fn, "", keel::format("numkit:{}:nbins", fn));
+            nbins = keel::as<keel::i32>(nv);
+        }
+        nvStart = 1u;
+    }
+    if (opts.size() > nvStart) {
+        argcheck::ArgParser ap(opts.slice(nvStart), fn, keel::as<keel::i32>(3u + nvStart));
+        ap.forEachRawNvPair([&](keel::StringRef key, const Value &val) {
+            if (!key.equals_ignore_ascii_case("method"))
+                throw Error(keel::format("{}: unknown parameter '{}'", fn, key),
+                            0, 0, fn, "", keel::format("numkit:{}:param", fn));
+            if (!val.isText())
+                throw Error(keel::format("{}: Method must be a string", fn),
+                            0, 0, fn, "", keel::format("numkit:{}:method", fn));
+            const keel::String m = val.toString();
+            if (m.equals_ignore_ascii_case("uniform")) isPolynomial = false;
+            else if (m.equals_ignore_ascii_case("polynomial")) isPolynomial = true;
+            else
+                throw Error(keel::format("{}: unrecognized Method '{}'", fn, m),
+                            0, 0, fn, "", keel::format("numkit:{}:method", fn));
+        });
+    }
+}
+
+} // anonymous
 
 void imhistmatch(const Value &A, const Value &ref, keel::ArrayRef<Value> opts,
                  keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::checkNargin(2u + opts.size(), 2u, 5u, "imhistmatch");
-    const keel::i32 n = (!opts.empty() && !opts[0].isEmpty()) ? keel::as<keel::i32>(opts[0].toScalar()) : 0;
+    keel::i32 nbins = 64;
+    bool isPoly = false;
+    parseHistmatchArgs(opts, "imhistmatch", nbins, isPoly);
     Value hgram;
     Value *hgp = (outs.size() >= 2u) ? &hgram : nullptr;
-    Value res = imhistmatchCore(A, ref, n, hgp, mr);
+    Value res = imhistmatchCore(A, ref, nbins, isPoly, true, hgp, mr);
     if (!outs.empty()) outs[0] = keel::move(res);
     if (outs.size() >= 2u) outs[1] = keel::move(hgram);
 }
@@ -575,76 +847,58 @@ void imhistmatchn(const Value &A, const Value &ref, keel::ArrayRef<Value> opts,
                   keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::checkNargin(2u + opts.size(), 2u, 5u, "imhistmatchn");
-    imhistmatch(A, ref, opts, outs, mr);
+    keel::i32 nbins = 64;
+    bool isPoly = false;
+    parseHistmatchArgs(opts, "imhistmatchn", nbins, isPoly);
+    Value hgram;
+    Value *hgp = (outs.size() >= 2u) ? &hgram : nullptr;
+    Value res = imhistmatchCore(A, ref, nbins, isPoly, false, hgp, mr);
+    if (!outs.empty()) outs[0] = keel::move(res);
+    if (outs.size() >= 2u) outs[1] = keel::move(hgram);
 }
 
 Value stretchlim(const Value &I, const Value &tol, keel::Allocator *mr)
 {
     keel::f64 lo = 0.01, hi = 0.99;
     if (!tol.isUnset() && !tol.isEmpty()) {
-        if (!tol.isNumeric())
+        if (!tol.isNumeric() || tol.isComplex())
             throw Error("stretchlim: TOL must be a numeric scalar or 2-element vector",
                         0, 0, "stretchlim", "", "numkit:stretchlim:tolType");
         if (tol.numel() == 1u) {
             lo = tol.toScalar();
             hi = 1.0 - lo;
-        } else if (tol.numel() >= 2u) {
+        } else if (tol.numel() == 2u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             const auto tv = tol.viewDouble(scratch);
             lo = tv[0];
             hi = tv[1];
+        } else {
+            throw Error("stretchlim: TOL must have 1 or 2 elements",
+                        0, 0, "stretchlim", "", "numkit:stretchlim:tolSize");
         }
     }
-    return stretchlimCore(I, lo, hi, mr);
+    return stretchlimCore(I, lo, hi, true, mr);
 }
 
 Value imadjust(const Value &I, const Value &lowHighIn, const Value &lowHighOut,
                const Value &gammaVal, keel::Allocator *mr)
 {
-    keel::f64 low_in  = keel::Limits<keel::f64>::quiet_nan();
-    keel::f64 high_in = keel::Limits<keel::f64>::quiet_nan();
-    keel::f64 low_out = 0.0;
-    keel::f64 high_out = 1.0;
-    keel::f64 gamma = 1.0;
-
-    if (!lowHighIn.isUnset()) {
-        if (lowHighIn.isEmpty()) {
-            low_in  = 0.0;
-            high_in = 1.0;
-        } else if (!lowHighIn.isNumeric() || lowHighIn.numel() < 2u) {
-            throw Error("imadjust: low_high_in must be empty or a 2-element numeric vector",
-                        0, 0, "imadjust", "", "numkit:imadjust:inRange");
-        } else {
-            keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto iv = lowHighIn.viewDouble(scratch);
-            low_in  = iv[0];
-            high_in = iv[1];
-        }
-    }
-    if (!lowHighOut.isUnset() && !lowHighOut.isEmpty()) {
-        if (!lowHighOut.isNumeric() || lowHighOut.numel() < 2u)
-            throw Error("imadjust: low_high_out must be empty or a 2-element numeric vector",
-                        0, 0, "imadjust", "", "numkit:imadjust:outRange");
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto ov = lowHighOut.viewDouble(scratch);
-        low_out  = ov[0];
-        high_out = ov[1];
-    }
-    if (!gammaVal.isUnset() && !gammaVal.isEmpty()) gamma = gammaVal.toScalar();
-
-    return detail::imadjust(I, low_in, high_in, low_out, high_out, gamma, mr);
+    return imadjustCore(I, lowHighIn, lowHighOut, gammaVal, true, "imadjust", mr);
 }
 
 Value imadjustn(const Value &V, const Value &lowHighIn, const Value &lowHighOut,
                 const Value &gamma, keel::Allocator *mr)
 {
-    return imadjust(V, lowHighIn, lowHighOut, gamma, mr);
+    return imadjustCore(V, lowHighIn, lowHighOut, gamma, false, "imadjustn", mr);
 }
 
-Value histeq(const Value &I, const Value &arg2, const Value &/*arg3*/, keel::Allocator *mr)
+void histeq(const Value &I, const Value &arg2, const Value &arg3,
+            keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    const keel::i32 n = (!arg2.isUnset() && !arg2.isEmpty()) ? keel::as<keel::i32>(arg2.toScalar()) : 64;
-    return histeqCore(I, n, mr);
+    keel::unused(arg3);
+    auto [J, T] = histeqCore(I, arg2, mr);
+    if (!outs.empty()) outs[0] = keel::move(J);
+    if (outs.size() >= 2u) outs[1] = keel::move(T);
 }
 
 Value adapthisteq(const Value &I, keel::ArrayRef<Value> optsArgs, keel::Allocator *mr)
@@ -678,32 +932,146 @@ Value adapthisteq(const Value &I, keel::ArrayRef<Value> optsArgs, keel::Allocato
     return detail::adapthisteq(I, opts, mr);
 }
 
+namespace {
+
+keel::i32 parseOddPosInt(keel::f64 d, const char *name, const char *fn)
+{
+    if (!keel::is_finite(d) || d < 1.0 || d != keel::floor(d) ||
+        (keel::as<keel::i64>(d) % 2) == 0) {
+        throw Error(keel::format("{}: {} must be odd positive integer(s)", fn, name),
+                    0, 0, fn, "", keel::format("numkit:{}:oddInt", fn));
+    }
+    return keel::as<keel::i32>(d);
+}
+
+} // anonymous
+
 Value adaptthresh(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    argcheck::checkNargin(1u + opts.size(), 1u, 8u, "adaptthresh");
-    const keel::f64 sens = (!opts.empty() && !opts[0].isEmpty())
-                        ? opts[0].toScalar() : 0.5;
-    const keel::i32 nbh = (opts.size() >= 2u && !opts[1].isEmpty())
-                        ? argcheck::expectedPositiveInteger(
-                              argcheck::expectedReal(opts[1], 3, "nh_size", "adaptthresh"),
-                              3, "nh_size", "adaptthresh") : 0;
-    keel::String stat = keel::String::from("mean");
-    if (opts.size() >= 3u && !opts[2].isEmpty()) {
-        if (!opts[2].isText())
-            throw Error("adaptthresh: statistic must be a string",
-                        0, 0, "adaptthresh", "", "numkit:adaptthresh:type");
-        stat = opts[2].toString();
+    argcheck::checkNargin(1u + opts.size(), 1u, 10u, "adaptthresh");
+    internal::requireImageClass(I, "adaptthresh", "I", 1, internal::ImgClasses::FloatInt);
+
+    keel::usize nvStart = 0u;
+    keel::f64 sens = 0.5;
+    if (!opts.empty() && !opts[0].isText()) {
+        if (!opts[0].isEmpty()) {
+            if (!opts[0].isNumeric() || opts[0].isComplex() || opts[0].numel() != 1u)
+                throw Error("adaptthresh: sensitivity must be a real scalar in [0, 1]",
+                            0, 0, "adaptthresh", "", "numkit:adaptthresh:sens");
+            sens = opts[0].toScalar();
+        }
+        nvStart = 1u;
     }
-    return adaptthreshCore(I, sens, nbh, stat.as_ref(), mr);
+
+    keel::i32 nh_r = 0, nh_c = 0, nh_p = 0;
+    bool dark = false;
+    stem::image::AdaptThreshStat st = stem::image::AdaptThreshStat::Mean;
+    if (opts.size() > nvStart) {
+        argcheck::ArgParser ap(opts.slice(nvStart), "adaptthresh", keel::as<keel::i32>(2u + nvStart));
+        ap.forEachRawNvPair([&](keel::StringRef key, const Value &v) {
+            if (key.equals_ignore_ascii_case("neighborhoodsize")) {
+                if (!v.isNumeric() || v.isComplex() || v.isEmpty())
+                    throw Error("adaptthresh: NeighborhoodSize must be odd positive integer(s)",
+                                0, 0, "adaptthresh", "", "numkit:adaptthresh:nh");
+                if (v.numel() == 1u) {
+                    const keel::i32 s = parseOddPosInt(v.toScalar(), "NeighborhoodSize", "adaptthresh");
+                    nh_r = nh_c = nh_p = s;
+                } else if (v.numel() == 2u) {
+                    keel::ArenaTemp scratch = keel::get_scratch(mr);
+                    const auto vv = v.viewDouble(scratch);
+                    nh_r = parseOddPosInt(vv[0], "NeighborhoodSize", "adaptthresh");
+                    nh_c = parseOddPosInt(vv[1], "NeighborhoodSize", "adaptthresh");
+                    nh_p = 1;
+                } else if (v.numel() == 3u) {
+                    keel::ArenaTemp scratch = keel::get_scratch(mr);
+                    const auto vv = v.viewDouble(scratch);
+                    nh_r = parseOddPosInt(vv[0], "NeighborhoodSize", "adaptthresh");
+                    nh_c = parseOddPosInt(vv[1], "NeighborhoodSize", "adaptthresh");
+                    nh_p = parseOddPosInt(vv[2], "NeighborhoodSize", "adaptthresh");
+                } else {
+                    throw Error("adaptthresh: NeighborhoodSize must have 1, 2, or 3 elements",
+                                0, 0, "adaptthresh", "", "numkit:adaptthresh:nh");
+                }
+            } else if (key.equals_ignore_ascii_case("foregroundpolarity")) {
+                if (!v.isText())
+                    throw Error("adaptthresh: ForegroundPolarity must be 'bright' or 'dark'",
+                                0, 0, "adaptthresh", "", "numkit:adaptthresh:polarity");
+                const keel::String s = v.toString();
+                if (s.equals_ignore_ascii_case("bright")) dark = false;
+                else if (s.equals_ignore_ascii_case("dark")) dark = true;
+                else
+                    throw Error("adaptthresh: ForegroundPolarity must be 'bright' or 'dark'",
+                                0, 0, "adaptthresh", "", "numkit:adaptthresh:polarity");
+            } else if (key.equals_ignore_ascii_case("statistic")) {
+                if (!v.isText())
+                    throw Error("adaptthresh: Statistic must be 'mean', 'median', or 'gaussian'",
+                                0, 0, "adaptthresh", "", "numkit:adaptthresh:stat");
+                const keel::String s = v.toString();
+                if (s.equals_ignore_ascii_case("mean")) st = stem::image::AdaptThreshStat::Mean;
+                else if (s.equals_ignore_ascii_case("median")) st = stem::image::AdaptThreshStat::Median;
+                else if (s.equals_ignore_ascii_case("gaussian")) st = stem::image::AdaptThreshStat::Gaussian;
+                else
+                    throw Error("adaptthresh: Statistic must be 'mean', 'median', or 'gaussian'",
+                                0, 0, "adaptthresh", "", "numkit:adaptthresh:stat");
+            } else {
+                throw Error(keel::format("adaptthresh: unknown parameter '{}'", key),
+                            0, 0, "adaptthresh", "", "numkit:adaptthresh:param");
+            }
+        });
+    }
+    return adaptthreshCore(I, sens, nh_r, nh_c, nh_p, st, dark, mr);
 }
 
 Value imflatfield(const Value &I, const Value &sigmaVal, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    argcheck::checkNargin(2u + opts.size(), 2u, 5u, "imflatfield");
-    const keel::f64 sigma = sigmaVal.toScalar();
+    argcheck::checkNargin(2u + opts.size(), 2u, 6u, "imflatfield");
+    if (!sigmaVal.isNumeric() || sigmaVal.isComplex() || sigmaVal.isEmpty())
+        throw Error("imflatfield: sigma must be positive real scalar or 2-vector",
+                    0, 0, "imflatfield", "", "numkit:imflatfield:sigma");
+    keel::f64 sr = 0.0, sc = 0.0;
+    if (sigmaVal.numel() == 1u) {
+        sr = sc = sigmaVal.toScalar();
+    } else if (sigmaVal.numel() == 2u) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const auto sv = sigmaVal.viewDouble(scratch);
+        sr = sv[0];
+        sc = sv[1];
+    } else {
+        throw Error("imflatfield: sigma must have 1 or 2 elements",
+                    0, 0, "imflatfield", "", "numkit:imflatfield:sigma");
+    }
+
     Value mask;
-    if (!opts.empty() && !opts[0].isEmpty()) mask = opts[0];
-    return imflatfieldCore(I, sigma, mask, mr);
+    keel::usize nvStart = 0u;
+    if (!opts.empty() && !opts[0].isText()) {
+        if (!opts[0].isEmpty()) mask = opts[0];
+        nvStart = 1u;
+    }
+
+    keel::i32 fs_r = 0, fs_c = 0;
+    if (opts.size() > nvStart) {
+        argcheck::ArgParser ap(opts.slice(nvStart), "imflatfield", keel::as<keel::i32>(3u + nvStart));
+        ap.forEachRawNvPair([&](keel::StringRef key, const Value &v) {
+            if (!key.equals_ignore_ascii_case("filtersize"))
+                throw Error(keel::format("imflatfield: unknown parameter '{}'", key),
+                            0, 0, "imflatfield", "", "numkit:imflatfield:param");
+            if (!v.isNumeric() || v.isComplex() || v.isEmpty())
+                throw Error("imflatfield: FilterSize must be odd positive integer(s)",
+                            0, 0, "imflatfield", "", "numkit:imflatfield:filtersize");
+            if (v.numel() == 1u) {
+                fs_r = fs_c = parseOddPosInt(v.toScalar(), "FilterSize", "imflatfield");
+            } else if (v.numel() == 2u) {
+                keel::ArenaTemp scratch = keel::get_scratch(mr);
+                const auto vv = v.viewDouble(scratch);
+                fs_r = parseOddPosInt(vv[0], "FilterSize", "imflatfield");
+                fs_c = parseOddPosInt(vv[1], "FilterSize", "imflatfield");
+            } else {
+                throw Error("imflatfield: FilterSize must have 1 or 2 elements",
+                            0, 0, "imflatfield", "", "numkit:imflatfield:filtersize");
+            }
+        });
+    }
+    return imflatfieldCore(I, sr, sc, fs_r, fs_c, mask, mr);
 }
 
 Value grayslice(const Value &I, const Value &n, keel::Allocator *mr)
@@ -770,6 +1138,9 @@ Value im2bw(const Value &I, const Value &arg2, const Value &arg3, keel::Allocato
         else
             gray = I;
     }
+    if (!keel::is_finite(level) || level < 0.0 || level > 1.0)
+        throw Error("im2bw: threshold level must be in [0, 1]",
+                    0, 0, "im2bw", "", "numkit:im2bw:level");
     return imbinarizeScalarCore(gray, level, mr);
 }
 
@@ -804,7 +1175,7 @@ Value imbinarize(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr
         m.to_ascii_lower_in_place();
         if (m == "global") {
             auto [t, em] = graythreshCore(I, mr);
-            (void)em;
+            keel::unused(em);
             return imbinarizeScalarCore(I, t.toScalar(), mr);
         }
         if (m == "adaptive") {
@@ -823,10 +1194,12 @@ Value imbinarize(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr
                                 0, 0, "imbinarize", "", "numkit:imbinarize:opt");
                 }
             }, "nv", "nv");
-            if (polarity != "bright")
-                throw Error("imbinarize: ForegroundPolarity 'dark' is not yet supported",
+            if (polarity != "bright" && polarity != "dark")
+                throw Error("imbinarize: ForegroundPolarity must be 'bright' or 'dark'",
                             0, 0, "imbinarize", "", "numkit:imbinarize:polarity");
-            Value T = adaptthreshCore(I, sens, 0, "mean", mr);
+            Value T = adaptthreshCore(I, sens, 0, 0, 0,
+                                      stem::image::AdaptThreshStat::Mean,
+                                      polarity == "dark", mr);
             return imbinarizeMatCore(I, T, mr);
         }
         throw Error("imbinarize: method must be 'global' or 'adaptive'",
@@ -839,7 +1212,7 @@ Value imbinarize(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr
         return imbinarizeMatCore(I, opts[0], mr);
     }
     auto [t, em] = graythreshCore(I, mr);
-    (void)em;
+    keel::unused(em);
     return imbinarizeScalarCore(I, t.toScalar(), mr);
 }
 
@@ -854,10 +1227,11 @@ void imquantize(const Value &A, const Value &levels, const Value &values,
                         0, 0, "imquantize", "", "numkit:imquantize:values");
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const auto valRef = values.viewDouble(scratch);
-        Value quant = Value::forDims(idx.dims(), ValueType::DOUBLE, mr);
+        keel::Array<keel::f64> qbuf(idx.numel(), 0.0, scratch.allocator());
         keel::transform(idx.asArrayRef<keel::f64>(), [&](keel::f64 iv) noexcept {
             return valRef[keel::as<keel::usize>(iv) - 1u];
-        }, quant.asMutArrayRef<keel::f64>());
+        }, qbuf.as_mut_ref());
+        Value quant = Value::fromBuffer(idx.dims(), qbuf.as_ref(), values.type(), mr);
         if (!outs.empty()) outs[0] = keel::move(quant);
         if (outs.size() >= 2u) outs[1] = keel::move(idx);
     } else {

@@ -116,17 +116,18 @@ Value graydiffweightCore(const Value &I, keel::f64 refGrayVal,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> wbuf(N, 0.0, scratch.allocator());
-    (void)stem::image::graydiffweight(I.viewDouble(scratch), refGrayVal, rolloffFactor, cutoff,
-                                      wbuf.as_mut_ref());
+    keel::discard(stem::image::graydiffweight(I.viewDouble(scratch), refGrayVal, rolloffFactor, cutoff,
+                                      wbuf.as_mut_ref()));
     return Value::fromBuffer(d, wbuf.as_ref(), outT, mr);
 }
 
-Value gradientweightCore(const Value &I, keel::f64 sigmaX, keel::f64 sigmaY,
+Value gradientweightCore(const Value &I, keel::f64 sigmaX, keel::f64 sigmaY, keel::f64 sigmaZ,
                          keel::f64 rolloffFactor, keel::f64 weightCutoff, keel::Allocator *mr)
 {
     internal::requireImageClass(I, "gradientweight", "I", 1, internal::ImgClasses::FloatIntNoLog);
     if (!(sigmaX > 0.0) || !keel::is_finite(sigmaX)
-        || !(sigmaY > 0.0) || !keel::is_finite(sigmaY))
+        || !(sigmaY > 0.0) || !keel::is_finite(sigmaY)
+        || !(sigmaZ > 0.0) || !keel::is_finite(sigmaZ))
         throw Error("gradientweight: sigma must be positive and finite",
                     0, 0, "gradientweight", "", "numkit:gradientweight:sigma");
     if (!(rolloffFactor > 0.0) || !keel::is_finite(rolloffFactor))
@@ -135,23 +136,29 @@ Value gradientweightCore(const Value &I, keel::f64 sigmaX, keel::f64 sigmaY,
     if (!(weightCutoff >= 1e-3 && weightCutoff <= 1.0))
         throw Error("gradientweight: WeightCutoff must be in [1e-3, 1]",
                     0, 0, "gradientweight", "", "numkit:gradientweight:cutoff");
-    if (I.dims().is3D())
-        throw Error("gradientweight: 3-D inputs not supported (slice and call per page)",
-                    0, 0, "gradientweight", "", "numkit:gradientweight:dim");
 
     const ValueType outT = (I.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
+    const bool is3d = I.dims().is3D();
     const keel::usize H = I.dims().rows();
     const keel::usize W = I.dims().cols();
-    const keel::usize N = H * W;
-    if (N == 0u) return Value::matrix(H, W, outT, mr);
+    const keel::usize D = is3d ? I.dims().pages() : 1u;
+    const keel::usize N = I.numel();
+    if (N == 0u) return Value::forDims(I.dims(), outT, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> wbuf(N, 0.0, scratch.allocator());
-    (void)stem::image::gradientweight_2d(
-        I.viewMatDouble(scratch), sigmaX, sigmaY,
-        rolloffFactor, weightCutoff, keel::MutMatRef<keel::f64>(wbuf.as_mut_ref(), H, W),
-        scratch.allocator());
-    return Value::fromBuffer(Dims{H, W}, wbuf.as_ref(), outT, mr);
+    if (is3d) {
+        keel::discard(stem::image::gradientweight_3d(
+            keel::VolRef<keel::f64>(I.viewDouble(scratch), H, W, D),
+            sigmaX, sigmaY, sigmaZ, rolloffFactor, weightCutoff,
+            keel::MutVolRef<keel::f64>(wbuf.as_mut_ref(), H, W, D), scratch.allocator()));
+    } else {
+        keel::discard(stem::image::gradientweight_2d(
+            I.viewMatDouble(scratch), sigmaX, sigmaY,
+            rolloffFactor, weightCutoff, keel::MutMatRef<keel::f64>(wbuf.as_mut_ref(), H, W),
+            scratch.allocator()));
+    }
+    return Value::fromBuffer(I.dims(), wbuf.as_ref(), outT, mr);
 }
 
 Value regionfillCore(const Value &I, const Value &mask, keel::Allocator *mr)
@@ -176,10 +183,10 @@ Value regionfillCore(const Value &I, const Value &mask, keel::Allocator *mr)
     const auto M = mask.viewLogicalBytes(scratch);
     const auto idata = I.viewDouble(scratch);
     keel::Array<keel::f64> jout(N, 0.0, scratch.allocator());
-    (void)stem::image::regionfill_2d(
+    keel::discard(stem::image::regionfill_2d(
         keel::MatRef<keel::f64>(idata, H, W),
         keel::MatRef<keel::u8>(M, H, W),
-        keel::MutMatRef<keel::f64>(jout.as_mut_ref(), H, W), scratch.allocator());
+        keel::MutMatRef<keel::f64>(jout.as_mut_ref(), H, W), scratch.allocator()));
     return Value::fromBuffer(Dims{H, W}, jout.as_ref(), I.type(), mr);
 }
 
@@ -195,10 +202,10 @@ Value poly2maskCore(const Value &X, const Value &Y, keel::usize M, keel::usize N
     auto vy = Y.toDoubleArray(scratch.allocator());
     stem::image::add_scalar(vx.as_mut_ref(), -1.0);
     stem::image::add_scalar(vy.as_mut_ref(), -1.0);
-    (void)stem::image::poly2mask_2d(
+    keel::discard(stem::image::poly2mask_2d(
         vx.as_ref(), vy.as_ref(),
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(BW.logicalDataMut(), M * N), M, N),
-        scratch.allocator());
+        scratch.allocator()));
     return BW;
 }
 
@@ -239,6 +246,15 @@ Value dice(const Value &BW1, const Value &BW2, keel::ArrayRef<Value> /*opts*/, k
 {
     requireSameShape(BW1, BW2, "dice");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    if (!BW1.isLogical() && !BW2.isLogical()) {
+        internal::requireImageClass(BW1, "dice", "L1", 1, internal::ImgClasses::AnyNumericReal);
+        internal::requireImageClass(BW2, "dice", "L2", 2, internal::ImgClasses::AnyNumericReal);
+        if (BW1.numel() == 0u) return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
+        const auto res = stem::image::dice_multilabel(
+            BW1.viewDouble(scratch), BW2.viewDouble(scratch), scratch.allocator());
+        if (!res.is_ok()) return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
+        return Value::fromBuffer(Dims(res->size(), 1u), res->as_ref(), ValueType::DOUBLE, mr);
+    }
     const auto res = stem::image::dice_coeff(BW1.viewLogicalBytes(scratch),
                                              BW2.viewLogicalBytes(scratch));
     return Value::scalar(res.value_or(keel::kNaN), mr);
@@ -248,6 +264,15 @@ Value jaccard(const Value &BW1, const Value &BW2, keel::ArrayRef<Value> /*opts*/
 {
     requireSameShape(BW1, BW2, "jaccard");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    if (!BW1.isLogical() && !BW2.isLogical()) {
+        internal::requireImageClass(BW1, "jaccard", "L1", 1, internal::ImgClasses::AnyNumericReal);
+        internal::requireImageClass(BW2, "jaccard", "L2", 2, internal::ImgClasses::AnyNumericReal);
+        if (BW1.numel() == 0u) return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
+        const auto res = stem::image::jaccard_multilabel(
+            BW1.viewDouble(scratch), BW2.viewDouble(scratch), scratch.allocator());
+        if (!res.is_ok()) return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
+        return Value::fromBuffer(Dims(res->size(), 1u), res->as_ref(), ValueType::DOUBLE, mr);
+    }
     const auto res = stem::image::jaccard_index(BW1.viewLogicalBytes(scratch),
                                                 BW2.viewLogicalBytes(scratch));
     return Value::scalar(res.value_or(keel::kNaN), mr);
@@ -270,20 +295,24 @@ Value boundarymask(const Value &L, const Value &connArg, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::i32> labs(H * W, scratch.allocator());
     stem::image::round_to_i32(L.viewDouble(scratch), labs.as_mut_ref());
-    (void)stem::image::boundarymask_2d(
+    keel::discard(stem::image::boundarymask_2d(
         keel::MatRef<keel::i32>(labs.as_ref(), H, W), conn,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W));
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W)));
     return out;
 }
 
 Value label2idx(const Value &L, keel::ArrayRef<Value> /*opts*/, keel::Allocator *mr)
 {
+    if (L.isLogical())
+        throw Error("label2idx: L must be a numeric label matrix, not logical",
+                    0, 0, "label2idx", "", "numkit:label2idx:inputType");
+    internal::requireImageClass(L, "label2idx", "L", 1, internal::ImgClasses::AnyNumericReal);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> indices(scratch.allocator());
     keel::Array<keel::usize> offsets(scratch.allocator());
     const keel::usize maxLab = stem::image::label2idx_csr(
         L.viewDouble(scratch), indices, offsets, scratch.allocator());
-    Value cell = Value::cell(maxLab, 1u, mr);
+    Value cell = Value::cell(1u, maxLab, mr);
     if (maxLab == 0u) return cell;
 
     keel::usize k = 0u;
@@ -327,10 +356,10 @@ Value grayconnected(const Value &I, const Value &rowArg, const Value &colArg,
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)stem::image::grayconnected_2d(
+    keel::discard(stem::image::grayconnected_2d(
         I.viewMatDouble(scratch), r0, c0, tol,
         keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W), H, W),
-        mr);
+        mr));
     return out;
 }
 
@@ -410,7 +439,8 @@ Value graydiffweight(const Value &I, const Value &refOrMaskOrC,
 Value gradientweight(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
     argcheck::checkNargin(1u + opts.size(), 1u, 6u, "gradientweight");
-    keel::f64 sigmaX = 1.5, sigmaY = 1.5;
+    const bool is3d = I.dims().is3D();
+    keel::f64 sigmaX = 1.5, sigmaY = 1.5, sigmaZ = 1.5;
     keel::f64 rolloff = 3.0;
     keel::f64 cutoff  = 0.25;
 
@@ -419,16 +449,21 @@ Value gradientweight(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator
     if (!opts.empty() && !opts[0].isText()) {
         const Value &s = opts[0];
         if (!s.isNumeric())
-            throw Error("gradientweight: sigma must be a numeric scalar or 2-element vector",
+            throw Error("gradientweight: sigma must be a numeric scalar or vector",
                         0, 0, "gradientweight", "", "numkit:gradientweight:sigmaSize");
         if (s.numel() == 1u) {
-            sigmaX = sigmaY = s.toScalar();
-        } else if (s.numel() == 2u) {
+            sigmaX = sigmaY = sigmaZ = s.toScalar();
+        } else if (!is3d && s.numel() == 2u) {
             const auto sv = s.viewDouble(scratch);
             sigmaX = sv[0];
             sigmaY = sv[1];
+        } else if (is3d && s.numel() == 3u) {
+            const auto sv = s.viewDouble(scratch);
+            sigmaX = sv[0];
+            sigmaY = sv[1];
+            sigmaZ = sv[2];
         } else {
-            throw Error("gradientweight: sigma must be a scalar or 2-element vector",
+            throw Error("gradientweight: invalid sigma vector length for image dimensionality",
                         0, 0, "gradientweight", "", "numkit:gradientweight:sigmaSize");
         }
         nvStart = 1u;
@@ -450,7 +485,7 @@ Value gradientweight(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator
         }, "badNvArg", "unpaired");
     }
 
-    return gradientweightCore(I, sigmaX, sigmaY, rolloff, cutoff, mr);
+    return gradientweightCore(I, sigmaX, sigmaY, sigmaZ, rolloff, cutoff, mr);
 }
 
 Value regionfill(const Value &I, const Value &maskOrX, const Value &Y, keel::Allocator *mr)
@@ -667,9 +702,9 @@ Value graydist(const Value &A, const Value &arg2, const Value &arg3, const Value
 
     const auto idata = A.viewDouble(scratch);
     keel::Array<keel::f64> dist(N, 0.0, scratch.allocator());
-    (void)stem::image::graydist_2d(
+    keel::discard(stem::image::graydist_2d(
         keel::MatRef<keel::f64>(idata, H, W), sidx.as_ref(), metric,
-        keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator());
+        keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator()));
     return Value::fromBuffer(Dims{H, W}, dist.as_ref(), outT, mr);
 }
 
@@ -703,9 +738,9 @@ Value bwdistgeodesic(const Value &BW, const Value &arg2, const Value &arg3, cons
 
     const auto mask = BW.viewLogicalBytes(scratch);
     keel::Array<keel::f64> dist(N, 0.0, scratch.allocator());
-    (void)stem::image::bwdistgeodesic_2d(
+    keel::discard(stem::image::bwdistgeodesic_2d(
         keel::MatRef<keel::u8>(mask, H, W), sidx.as_ref(), metric,
-        keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator());
+        keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator()));
     return Value::fromBuffer(Dims{H, W}, dist.as_ref(), ValueType::SINGLE, mr);
 }
 
@@ -713,10 +748,22 @@ Value imoverlay(const Value &A, const Value &BW, const Value &color, keel::Alloc
 {
     internal::requireImageClass(A, "imoverlay", "A", 1, internal::ImgClasses::FloatIntLog);
     internal::requireImageClass(BW, "imoverlay", "BW", 2, internal::ImgClasses::AnyNumericReal);
-    internal::requireImageClass(color, "imoverlay", "color", 3, internal::ImgClasses::AnyNumericReal);
-    if (color.numel() != 3u)
-        throw Error("imoverlay: color must be a 1x3 RGB triple",
-                    0, 0, "imoverlay", "", "numkit:imoverlay:color");
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::ArrayRef<keel::f64> colorRef;
+    keel::f64 rgbSpec[3] = {0.0, 0.0, 0.0};
+    if (color.isText()) {
+        const keel::String cs = color.toString();
+        if (!detail::parseColorSpec(cs.as_ref(), rgbSpec))
+            throw Error(keel::format("imoverlay: unknown color string '{}'", cs),
+                        0, 0, "imoverlay", "", "numkit:imoverlay:badColor");
+        colorRef = keel::ArrayRef<keel::f64>(rgbSpec, 3u);
+    } else {
+        internal::requireImageClass(color, "imoverlay", "color", 3, internal::ImgClasses::AnyNumericReal);
+        if (color.numel() != 3u)
+            throw Error("imoverlay: color must be a 1x3 RGB triple",
+                        0, 0, "imoverlay", "", "numkit:imoverlay:color");
+        colorRef = color.viewDouble(scratch);
+    }
 
     const keel::usize H = A.dims().rows();
     const keel::usize W = A.dims().cols();
@@ -742,11 +789,10 @@ Value imoverlay(const Value &A, const Value &BW, const Value &color, keel::Alloc
         offset = isSignedIntegerType(srcT) ? 32768.0 : 0.0;
     }
 
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value out = Value::matrix3d(H, W, 3u, ValueType::UINT8, mr);
     stem::image::imoverlay_u8(
         A.viewDouble(scratch), H, W, isRGB, scale, offset,
-        BW.viewLogicalBytes(scratch), color.viewDouble(scratch),
+        BW.viewLogicalBytes(scratch), colorRef,
         keel::MutArrayRef<keel::u8>(out.uint8DataMut(), H * W * 3u));
     return out;
 }

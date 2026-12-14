@@ -169,9 +169,9 @@ Value bwpropfiltCore(const Value &BW, const Value &CC, const Value &marker,
         marker.isEmpty() ? keel::MatRef<keel::f64>{}
                          : keel::MatRef<keel::f64>(marker.viewDouble(scratch), hu, wu);
     keel::Array<keel::f64> vals(K, 0.0, scratch.allocator());
-    (void)stem::image::region_component_attrs(
+    keel::discard(stem::image::region_component_attrs(
         info.pixel_rows.as_ref(), info.pixel_cols.as_ref(), info.comp_offsets.as_ref(),
-        hu, wu, info.conn, attr, marker_ref, vals.as_mut_ref(), scratch.allocator());
+        hu, wu, info.conn, attr, marker_ref, vals.as_mut_ref(), scratch.allocator()));
 
     keel::Array<keel::u8> keep(K, 0u, scratch.allocator());
     const keel::usize Kkept = stem::image::filter_component_mask(

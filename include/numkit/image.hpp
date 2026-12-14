@@ -93,13 +93,13 @@ NUMKIT_IMAGE_API void install(PluginContext &ctx);
 /// @return      Rounded and saturated linear combination image.
 [[nodiscard]] NUMKIT_IMAGE_API Value imlincomb(const Value &k1, const Value &a1, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
-/// @brief Linear colour/channel matrix transform (`Y = imapplymatrix(M, X[, outputClass])`).
-/// @param m         Channel transformation matrix (`C_out x C_in`).
-/// @param x         Input image (`H x W x C_in` or `N x C_in`).
-/// @param outclass  Optional output class name string.
-/// @param mr        Memory resource for output allocation (`nullptr` for process default).
-/// @return          Transformed multi-channel image.
-[[nodiscard]] NUMKIT_IMAGE_API Value imapplymatrix(const Value &m, const Value &x, const Value &outclass = Value(), keel::Allocator *mr = nullptr);
+/// @brief Linear colour/channel matrix transform (`Y = imapplymatrix(M, X[, c][, outputClass])`).
+/// @param m     Channel transformation matrix (`C_out x C_in`).
+/// @param x     Input image (`H x W x C_in` or `N x C_in`).
+/// @param opts  Optional additive offset vector/scalar and/or output class name string.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Transformed multi-channel image.
+[[nodiscard]] NUMKIT_IMAGE_API Value imapplymatrix(const Value &m, const Value &x, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 // ── Image Type Conversion & Predicates ────────────────────────────────────────
 
@@ -334,10 +334,10 @@ template <keel::usize N> requires (N == 2u)
 /// @return      3-D `DOUBLE` filter kernel.
 [[nodiscard]] NUMKIT_IMAGE_API Value fspecial3(const Value &type, const Value &a1 = Value(), const Value &a2 = Value(), keel::Allocator *mr = nullptr);
 
-/// @brief Gabor filter bank constructor placeholder (`g = gabor(wavelength, orientation)`).
-/// @param opts  Filter wavelength, orientation, and optional parameters.
+/// @brief Construct a Gabor filter or Gabor filter bank (`g = gabor(wavelength, orientation[, Name, Value])`).
+/// @param opts  Filter wavelength, orientation, and optional Name-Value parameters.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Throws `numkit:gabor:NotImpl`.
+/// @return      Scalar `gabor` object or `1 x K` `gabor` object array.
 [[nodiscard]] NUMKIT_IMAGE_API Value gabor(keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 /// @brief 2-D FIR filter design via frequency sampling (`h = fsamp2(Hd)`).
@@ -411,21 +411,57 @@ template <keel::usize N> requires (N >= 2u && N <= 3u)
 /// @return    Scalar mean squared error.
 [[nodiscard]] NUMKIT_IMAGE_API Value immse(const Value &A, const Value &B, keel::Allocator *mr = nullptr);
 
-/// @brief Peak signal-to-noise ratio in dB (`[peaksnr] = psnr(A, ref[, peakval])`).
+/// @brief Peak signal-to-noise ratio in dB (`[peaksnr, snr] = psnr(A, ref[, peakval])`).
 /// @param A        Distorted image.
 /// @param ref      Reference image (same size and class as @p A).
 /// @param peakval  Optional peak pixel value scalar.
+/// @param outs     Output slice `[peaksnr[, snr]]`.
+/// @param mr       Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IMAGE_API void psnr(const Value &A, const Value &ref, const Value &peakval, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @brief Single-output @ref psnr (`peaksnr = psnr(A, ref[, peakval])`).
+/// @param A        Distorted image.
+/// @param ref      Reference image.
+/// @param peakval  Optional peak pixel value scalar.
 /// @param mr       Memory resource for output allocation (`nullptr` for process default).
 /// @return         Scalar PSNR in decibels.
-[[nodiscard]] NUMKIT_IMAGE_API Value psnr(const Value &A, const Value &ref, const Value &peakval = Value(), keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value psnr(const Value &A, const Value &ref, const Value &peakval = Value(), keel::Allocator *mr = nullptr) { Value o; psnr(A, ref, peakval, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
 
-/// @brief Structural similarity index (`ssimval = ssim(A, ref)`).
-/// @param A     Distorted image.
+/// @brief Typed two-output @ref psnr (`[peaksnr, snr] = psnr(A, ref[, peakval])`).
+/// @tparam N       Output arity (`N == 2`).
+/// @param A        Distorted image.
+/// @param ref      Reference image.
+/// @param peakval  Optional peak pixel value scalar.
+/// @param mr       Memory resource for output allocation (`nullptr` for process default).
+/// @return         Structured tuple `[peaksnr, snr]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> psnr(const Value &A, const Value &ref, const Value &peakval = Value(), keel::Allocator *mr = nullptr) { Value outBuf_[N]; psnr(A, ref, peakval, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
+
+/// @brief Structural similarity index (`[ssimval, ssimmap] = ssim(A, ref[, Name, Value])`).
+/// @param A     Distorted 2-D or 3-D image.
+/// @param ref   Reference image (same size and class as @p A).
+/// @param opts  Trailing optional Name-Value pairs (`'Radius'`, `'DynamicRange'`, `'Exponents'`, `'RegularizationConstants'`).
+/// @param outs  Output slice `[ssimval[, ssimmap]]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IMAGE_API void ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @brief Single-output @ref ssim (`ssimval = ssim(A, ref[, Name, Value])`).
+/// @param A     Distorted 2-D or 3-D image.
 /// @param ref   Reference image.
 /// @param opts  Trailing optional Name-Value pairs.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
 /// @return      Scalar SSIM index.
-[[nodiscard]] NUMKIT_IMAGE_API Value ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; ssim(A, ref, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed two-output @ref ssim (`[ssimval, ssimmap] = ssim(A, ref[, Name, Value])`).
+/// @tparam N    Output arity (`N == 2`).
+/// @param A     Distorted 2-D or 3-D image.
+/// @param ref   Reference image.
+/// @param opts  Trailing optional Name-Value pairs.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[ssimval, ssimmap]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; ssim(A, ref, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Average of all matrix elements (`B = mean2(A)`).
 /// @param I   Numeric or logical matrix.
@@ -500,12 +536,28 @@ template <keel::usize N> requires (N == 2u)
 
 // ── Texture Analysis (GLCM) ───────────────────────────────────────────────────
 
-/// @brief Gray-level co-occurrence matrix (`glcm = graycomatrix(I[, Name, Value])`).
+/// @brief Gray-level co-occurrence matrix (`[glcm, SI] = graycomatrix(I[, Name, Value])`).
+/// @param I     Input 2-D intensity image.
+/// @param opts  Optional Name-Value pairs (`'NumLevels'`, `'Offset'`, `'GrayLimits'`, `'Symmetric'`).
+/// @param outs  Output slice `[glcm[, SI]]`.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IMAGE_API void graycomatrix(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param I     Input 2-D intensity image.
 /// @param opts  Optional Name-Value pairs (`'NumLevels'`, `'Offset'`, `'GrayLimits'`, `'Symmetric'`).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      GLCM matrix (`numLevels x numLevels`).
-[[nodiscard]] NUMKIT_IMAGE_API Value graycomatrix(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+/// @return      GLCM matrix or volume (`numLevels x numLevels [x P]`).
+[[nodiscard]] inline Value graycomatrix(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; graycomatrix(I, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed multi-output @ref graycomatrix.
+/// @tparam N    Number of outputs (`N == 2u`).
+/// @param I     Input 2-D intensity image.
+/// @param opts  Optional Name-Value pairs (`'NumLevels'`, `'Offset'`, `'GrayLimits'`, `'Symmetric'`).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[glcm, SI]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> graycomatrix(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; graycomatrix(I, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Haralick texture properties of a gray-level co-occurrence matrix (`stats = graycoprops(glcm)`).
 /// @param G   Normalized or unnormalized GLCM array.
@@ -687,11 +739,11 @@ template <keel::usize N> requires (N == 2u)
 
 // ── Image & DICOM I/O ─────────────────────────────────────────────────────────
 
-/// @brief Read image data and optional indexed colormap from file (`[A, map] = imread(filename[, idx])`).
+/// @brief Read image data, indexed colormap, and PNG transparency channel (`[A, map, transparency] = imread(filename[, idx])`).
 /// @param filename  Path to image file.
 /// @param opts      Optional page index or format options.
 /// @param pctx      Optional plugin context providing VFS resolution (`nullptr` uses native FS).
-/// @param outs      Output slice `[A[, map]]`.
+/// @param outs      Output slice `[A[, map[, transparency]]]`.
 /// @param mr        Memory resource for output allocation (`nullptr` for process default).
 NUMKIT_IMAGE_API void imread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *pctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
@@ -704,13 +756,13 @@ NUMKIT_IMAGE_API void imread(const Value &filename, keel::ArrayRef<Value> opts, 
 [[nodiscard]] inline Value imread(const Value &filename, keel::ArrayRef<Value> opts = {}, PluginContext *pctx = nullptr, keel::Allocator *mr = nullptr) { Value o; imread(filename, opts, pctx, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
 
 /// @brief Typed multi-output @ref imread.
-/// @tparam N        Number of outputs (`N == 2u`).
+/// @tparam N        Number of outputs (`N == 2u || N == 3u`).
 /// @param filename  Path to image file.
 /// @param opts      Optional page index or format options.
 /// @param pctx      Optional plugin context providing VFS resolution.
 /// @param mr        Memory resource for output allocation (`nullptr` for process default).
-/// @return          Structured tuple `[A, map]`.
-template <keel::usize N> requires (N == 2u)
+/// @return          Structured tuple `[A, map]` or `[A, map, transparency]`.
+template <keel::usize N> requires (N == 2u || N == 3u)
 [[nodiscard]] inline ValueOut<N> imread(const Value &filename, keel::ArrayRef<Value> opts = {}, PluginContext *pctx = nullptr, keel::Allocator *mr = nullptr) { Value outBuf_[N]; imread(filename, opts, pctx, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Write image array to graphics file (`imwrite(A, filename[, fmt][, Name, Value])`).
@@ -946,14 +998,12 @@ NUMKIT_IMAGE_API void rgb2ind(const Value &RGB, const Value &in2, const Value &d
 template <keel::usize N> requires (N == 2u)
 [[nodiscard]] inline ValueOut<N> rgb2ind(const Value &RGB, const Value &in2, const Value &ditherOpt = Value(), keel::Allocator *mr = nullptr) { Value outBuf_[N]; rgb2ind(RGB, in2, ditherOpt, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
-/// @brief Convert 2-D label matrix to RGB visualization (`RGB = label2rgb(L[, map[, zerocolor[, order]]])`).
-/// @param L          2-D non-negative label matrix.
-/// @param map        Optional colormap name string or `K x 3` RGB matrix.
-/// @param zerocolor  Optional background RGB triplet or ColorSpec string.
-/// @param order      Optional label color ordering (`"noshuffle"`).
-/// @param mr         Memory resource for output allocation (`nullptr` for process default).
-/// @return           `H x W x 3` `UINT8` RGB image.
-[[nodiscard]] NUMKIT_IMAGE_API Value label2rgb(const Value &L, const Value &map = Value(), const Value &zerocolor = Value(), const Value &order = Value(), keel::Allocator *mr = nullptr);
+/// @brief Convert 2-D label matrix to RGB visualization or triplets (`RGB = label2rgb(L, ...)`).
+/// @param L     2-D non-negative label matrix.
+/// @param opts  Optional positional arguments (`map`, `zerocolor`, `order`) and Name-Value pairs (`'OutputFormat'`).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      `H x W x 3` `UINT8` RGB image or `(H*W) x 3` colormap triplets.
+[[nodiscard]] NUMKIT_IMAGE_API Value label2rgb(const Value &L, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 /// @brief Compute angular difference in degrees between two RGB images (`angle = colorangle(RGB1, RGB2)`).
 /// @param a     First RGB image or color matrix.
@@ -1094,11 +1144,12 @@ template <keel::usize N> requires (N == 2u)
 [[nodiscard]] NUMKIT_IMAGE_API Value whitepoint(keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 /// @brief Compute CIE76 color difference between two Lab or RGB arrays (`dE = deltaE(A, B)`).
-/// @param A   First color array.
-/// @param B   Second color array.
-/// @param mr  Memory resource for output allocation (`nullptr` for process default).
-/// @return    Per-pixel `DOUBLE` Delta-E matrix.
-[[nodiscard]] NUMKIT_IMAGE_API Value deltaE(const Value &A, const Value &B, keel::Allocator *mr = nullptr);
+/// @param A     First color array.
+/// @param B     Second color array.
+/// @param opts  Optional Name-Value pairs (`'isInputLab'`).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Per-pixel `DOUBLE` or `SINGLE` Delta-E matrix.
+[[nodiscard]] NUMKIT_IMAGE_API Value deltaE(const Value &A, const Value &B, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 /// @brief Convert wide-gamut RGB image to YCbCr (`YCBCR = rgbwide2ycbcr(RGB, bps)`).
 /// @param a     Wide-gamut RGB image.
@@ -1309,13 +1360,31 @@ template <keel::usize N> requires (N == 2u)
 /// @return            Contrast-adjusted N-D array.
 [[nodiscard]] NUMKIT_IMAGE_API Value imadjustn(const Value &V, const Value &lowHighIn = Value(), const Value &lowHighOut = Value(), const Value &gamma = Value(), keel::Allocator *mr = nullptr);
 
-/// @brief Enhance contrast using histogram equalization (`J = histeq(I[, n | hgram])`).
-/// @param I     Input grayscale image.
-/// @param arg2  Optional discrete bin count (`64` default) or target histogram.
-/// @param arg3  Optional third argument slot.
+/// @brief Enhance contrast using histogram equalization (`[J, T] = histeq(I[, n | hgram])`).
+/// @param I     Input grayscale or indexed image.
+/// @param arg2  Optional discrete bin count (`64` default), target histogram, or colormap.
+/// @param arg3  Optional third argument slot (bin count when @p arg2 is colormap).
+/// @param outs  Output slice `[J[, T]]`.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Histogram-equalized image of the same class as @p I.
-[[nodiscard]] NUMKIT_IMAGE_API Value histeq(const Value &I, const Value &arg2 = Value(), const Value &arg3 = Value(), keel::Allocator *mr = nullptr);
+NUMKIT_IMAGE_API void histeq(const Value &I, const Value &arg2, const Value &arg3, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param I     Input grayscale or indexed image.
+/// @param arg2  Optional discrete bin count (`64` default), target histogram, or colormap.
+/// @param arg3  Optional third argument slot (bin count when @p arg2 is colormap).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Histogram-equalized image `J`.
+[[nodiscard]] inline Value histeq(const Value &I, const Value &arg2 = Value(), const Value &arg3 = Value(), keel::Allocator *mr = nullptr) { Value o; histeq(I, arg2, arg3, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed multi-output @ref histeq.
+/// @tparam N    Number of outputs (`N == 2u`).
+/// @param I     Input grayscale or indexed image.
+/// @param arg2  Optional discrete bin count (`64` default), target histogram, or colormap.
+/// @param arg3  Optional third argument slot (bin count when @p arg2 is colormap).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[J, T]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> histeq(const Value &I, const Value &arg2 = Value(), const Value &arg3 = Value(), keel::Allocator *mr = nullptr) { Value outBuf_[N]; histeq(I, arg2, arg3, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Contrast-limited adaptive histogram equalization (`J = adapthisteq(I[, Name, Value])`).
 /// @param I     2-D grayscale image.
@@ -1467,13 +1536,32 @@ template <keel::usize N> requires (N == 2u)
 
 // ── Geometric Transforms ──────────────────────────────────────────────────────
 
-/// @brief Resize 2-D grayscale or RGB image (`B = imresize(A, scale | [rows cols][, method])`).
-/// @param A            Input 2-D or multi-channel image.
-/// @param scaleOrSize  Scalar positive scale factor or 2-element `[outRows, outCols]`.
-/// @param opts         Optional interpolation method string and trailing arguments.
-/// @param mr           Memory resource for output allocation (`nullptr` for process default).
-/// @return             Resampled image preserving the element class of @p A.
-[[nodiscard]] NUMKIT_IMAGE_API Value imresize(const Value &A, const Value &scaleOrSize, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+/// @brief Resize 2-D or indexed image (`[Y, newmap] = imresize(A, [map, ] scale | [rows cols][, method][, NV...])`).
+/// @param in1   Input image (or indexed image `X` when @p in2 is a colormap).
+/// @param in2   Scale / `[outRows, outCols]`, or colormap `map` for indexed syntax.
+/// @param opts  Optional scale/size (when indexed), interpolation method, and Name-Value options.
+/// @param outs  Output slice (1 output `Y`, or `[Y, newmap]` for indexed resize).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IMAGE_API void imresize(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @brief Single-output @ref imresize (`Y = imresize(A, scale | [rows cols][, ...])`).
+/// @param in1   Input image.
+/// @param in2   Scale factor or `[outRows, outCols]`.
+/// @param opts  Optional interpolation method and Name-Value arguments.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Resized image.
+[[nodiscard]] inline Value imresize(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; imresize(in1, in2, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed multi-output @ref imresize (`[Y, newmap] = imresize(X, map, ...)`).
+/// @tparam N    Output arity (`2`).
+/// @param in1   Indexed image `X`.
+/// @param in2   Input `M x 3` colormap `map`.
+/// @param opts  Scale / `[outRows, outCols]` and trailing options.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      `ValueOut<2>` containing `{Y, newmap}`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> imresize(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; imresize(in1, in2, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Resize 3-D volume (`B = imresize3(V, scale | [r c d][, method][, Name, Value])`).
 /// @param V     Input 3-D volume.
@@ -1482,13 +1570,32 @@ template <keel::usize N> requires (N == 2u)
 /// @return      Resampled 3-D volume preserving the element class of @p V.
 [[nodiscard]] NUMKIT_IMAGE_API Value imresize3(const Value &V, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
-/// @brief Crop rectangular spatial sub-region of 2-D image (`B = imcrop(A, rect)`).
-/// @param A     Input image.
-/// @param rect  4-element crop rectangle `[xmin, ymin, width, height]`.
-/// @param opts  Trailing option arguments (up to max 5 args).
+/// @brief Crop rectangular spatial sub-region of 2-D or indexed image (`[X, Y, I2, rect] = imcrop(...)`).
+/// @param in1   Input image (or world x-bounds when using spatial-reference syntax).
+/// @param in2   Crop rectangle `[xmin, ymin, width, height]`, colormap `map`, or world y-bounds.
+/// @param opts  Remaining positional arguments for indexed/world-coordinate syntax.
+/// @param outs  Output slice (1: `I2`, 2: `{I2, rect}`, 3: `{X, Y, I2}`, 4: `{X, Y, I2, rect}`).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Cropped image preserving element class of @p A.
-[[nodiscard]] NUMKIT_IMAGE_API Value imcrop(const Value &A, const Value &rect, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+NUMKIT_IMAGE_API void imcrop(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @brief Single-output @ref imcrop (`I2 = imcrop(I, rect)`).
+/// @param in1   Input image (or world x-bounds).
+/// @param in2   Crop rectangle `[xmin, ymin, width, height]` (or colormap / world y-bounds).
+/// @param opts  Remaining arguments up to 5 total inputs.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Cropped image preserving the element class of the input image.
+[[nodiscard]] inline Value imcrop(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; imcrop(in1, in2, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed multi-output @ref imcrop (`[I2, rect]`, `[X, Y, I2]`, or `[X, Y, I2, rect]`).
+/// @tparam N    Output arity (`2`..`4`).
+/// @param in1   Input image or world x-bounds.
+/// @param in2   Crop rectangle, colormap, or world y-bounds.
+/// @param opts  Remaining positional arguments.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      `ValueOut<N>` containing requested crop outputs.
+template <keel::usize N>
+requires (N >= 2u && N <= 4u)
+[[nodiscard]] inline ValueOut<N> imcrop(const Value &in1, const Value &in2, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; imcrop(in1, in2, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Crop 3-D cuboid region (`Vout = imcrop3(V, cuboid)`).
 /// @param V       Input 3-D / 4-D volume.
@@ -1635,12 +1742,28 @@ NUMKIT_IMAGE_API void imgradient3(const Value &in1, const Value &in2, const Valu
 template <keel::usize N> requires (N >= 2u && N <= 3u)
 [[nodiscard]] inline ValueOut<N> imgradient3(const Value &in1, const Value &in2 = Value(), const Value &in3 = Value(), keel::Allocator *mr = nullptr) { Value outBuf_[N]; imgradient3(in1, in2, in3, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
-/// @brief Find edges in 2-D grayscale image (`BW = edge(I[, method[, thresh[, ...]]])`).
+/// @brief Find edges in 2-D grayscale image (`[BW, threshOut, Gv, Gh] = edge(I[, method[, thresh[, ...]]])`).
 /// @param I     Input 2-D grayscale image.
-/// @param opts  Optional detector name (`"sobel"`, `"prewitt"`, `"roberts"`, `"log"`, `"canny"`) and threshold/direction args.
+/// @param opts  Optional detector name (`"sobel"`, `"prewitt"`, `"roberts"`, `"log"`, `"zerocross"`, `"canny"`, `"approxcanny"`) and options.
+/// @param outs  Output slice `[BW[, threshOut[, Gv[, Gh]]]]`.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      `LOGICAL` binary edge map.
-[[nodiscard]] NUMKIT_IMAGE_API Value edge(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+NUMKIT_IMAGE_API void edge(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param I     Input 2-D grayscale image.
+/// @param opts  Optional detector name and options.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      `LOGICAL` binary edge map @p BW.
+[[nodiscard]] inline Value edge(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; edge(I, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed multi-output @ref edge.
+/// @tparam N    Number of outputs (`2 <= N <= 4`).
+/// @param I     Input 2-D grayscale image.
+/// @param opts  Optional detector name and options.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `[BW, threshOut[, Gv, Gh]]`.
+template <keel::usize N> requires (N >= 2u && N <= 4u)
+[[nodiscard]] inline ValueOut<N> edge(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; edge(I, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Create corner metric matrix via Harris or Shi-Tomasi detector (`C = cornermetric(I[, method][, Name, Value])`).
 /// @param I     Input 2-D grayscale image.
@@ -1678,6 +1801,32 @@ NUMKIT_IMAGE_API void hough(const Value &BW, keel::ArrayRef<Value> opts, keel::M
 /// @return      Structured tuple `[H, theta[, rho]]`.
 template <keel::usize N> requires (N >= 2u && N <= 3u)
 [[nodiscard]] inline ValueOut<N> hough(const Value &BW, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; hough(BW, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
+
+/// @brief Compute 2-D Radon transform projections (`[R, xp] = radon(I[, theta[, n]])`).
+/// @param I      Input 2-D numeric or logical intensity image.
+/// @param theta  Optional vector of projection angles in degrees (default `0:179`).
+/// @param nOpt   Optional scalar number of radial bins.
+/// @param outs   Output slice `[R[, xp]]`.
+/// @param mr     Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IMAGE_API void radon(const Value &I, const Value &theta, const Value &nOpt, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param I      Input 2-D intensity image.
+/// @param theta  Optional projection angle vector in degrees.
+/// @param nOpt   Optional scalar radial bin count.
+/// @param mr     Memory resource for output allocation (`nullptr` for process default).
+/// @return       Radon projection matrix `R`.
+[[nodiscard]] inline Value radon(const Value &I, const Value &theta = Value(), const Value &nOpt = Value(), keel::Allocator *mr = nullptr) { Value o; radon(I, theta, nOpt, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+
+/// @brief Typed two-output @ref radon (`[R, xp] = radon(I[, theta[, n]])`).
+/// @tparam N     Output arity (`N == 2`).
+/// @param I      Input 2-D intensity image.
+/// @param theta  Optional projection angle vector in degrees.
+/// @param nOpt   Optional scalar radial bin count.
+/// @param mr     Memory resource for output allocation (`nullptr` for process default).
+/// @return       Structured tuple `[R, xp]`.
+template <keel::usize N> requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> radon(const Value &I, const Value &theta = Value(), const Value &nOpt = Value(), keel::Allocator *mr = nullptr) { Value outBuf_[N]; radon(I, theta, nOpt, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Identify peaks in a Hough transform accumulator (`peaks = houghpeaks(H[, numpeaks][, Name, Value])`).
 /// @param H     Hough transform matrix.
@@ -1821,11 +1970,11 @@ template <keel::usize N> requires (N == 2u)
 /// @return      `LOGICAL` filtered binary image.
 [[nodiscard]] NUMKIT_IMAGE_API Value bwareaopen(const Value &BW, const Value &P, const Value &conn = Value(), keel::Allocator *mr = nullptr);
 
-/// @brief Trace outer region boundaries in binary image (`[B, L, N] = bwboundaries(BW[, conn][, options])`).
+/// @brief Trace outer and hole region boundaries in binary image (`[B, L, N, A] = bwboundaries(BW[, conn][, options])`).
 /// @param BW         Binary 2-D image.
 /// @param connOrOpt  Optional connectivity (`4` / `8`) or mode string.
 /// @param opt3       Optional third argument slot.
-/// @param outs       Output slice `[B[, L[, N]]]`.
+/// @param outs       Output slice `[B[, L[, N[, A]]]]`.
 /// @param mr         Memory resource for output allocation (`nullptr` for process default).
 NUMKIT_IMAGE_API void bwboundaries(const Value &BW, const Value &connOrOpt, const Value &opt3, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
@@ -1838,13 +1987,13 @@ NUMKIT_IMAGE_API void bwboundaries(const Value &BW, const Value &connOrOpt, cons
 [[nodiscard]] inline Value bwboundaries(const Value &BW, const Value &connOrOpt = Value(), const Value &opt3 = Value(), keel::Allocator *mr = nullptr) { Value o; bwboundaries(BW, connOrOpt, opt3, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
 
 /// @brief Typed multi-output @ref bwboundaries.
-/// @tparam N         Number of outputs (`N` in `[2, 3]`).
+/// @tparam N         Number of outputs (`N` in `[2, 4]`).
 /// @param BW         Binary 2-D image.
 /// @param connOrOpt  Optional connectivity (`4` / `8`) or mode string.
 /// @param opt3       Optional third argument slot.
 /// @param mr         Memory resource for output allocation (`nullptr` for process default).
-/// @return           Structured tuple `[B, L[, N]]`.
-template <keel::usize N> requires (N >= 2u && N <= 3u)
+/// @return           Structured tuple `[B, L[, N[, A]]]`.
+template <keel::usize N> requires (N >= 2u && N <= 4u)
 [[nodiscard]] inline ValueOut<N> bwboundaries(const Value &BW, const Value &connOrOpt = Value(), const Value &opt3 = Value(), keel::Allocator *mr = nullptr) { Value outBuf_[N]; bwboundaries(BW, connOrOpt, opt3, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Measure properties of image regions (`stats = regionprops(BW | L[, I], properties)`).
@@ -2018,40 +2167,37 @@ template <keel::usize N> requires (N == 2u)
 [[nodiscard]] NUMKIT_IMAGE_API Value imguidedfilter(const Value &A, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 /// @brief Perona-Malik anisotropic diffusion smoothing (`B = imdiffusefilt(I, ...)`).
-/// @param I     2-D real numeric image.
+/// @param I     2-D or 3-D real numeric image/volume.
 /// @param opts  Name-Value pairs (`"GradientThreshold"`, `"NumberOfIterations"`, `"Connectivity"`, `"ConductionMethod"`).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-/// @return      Anisotropically smoothed image matching input class.
+/// @return      Anisotropically smoothed image or volume matching input class.
 [[nodiscard]] NUMKIT_IMAGE_API Value imdiffusefilt(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
-/// @brief Apply a single 2-D Gabor filter (`[mag, phase] = imgaborfilt(A, wavelength, orientation, ...)`).
-/// @param A            2-D real image.
-/// @param wavelength   Sinusoid wavelength in pixels/cycle (`>= 2`).
-/// @param orientation  Filter orientation angle in degrees.
-/// @param opts         Optional Name-Value pairs (`"SpatialFrequencyBandwidth"`, `"SpatialAspectRatio"`).
-/// @param outs         Output slice `[mag[, phase]]`.
-/// @param mr           Memory resource for output allocation (`nullptr` for process default).
-NUMKIT_IMAGE_API void imgaborfilt(const Value &A, const Value &wavelength, const Value &orientation, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+/// @brief Apply 2-D Gabor filter or filter bank (`[mag, phase] = imgaborfilt(A, gaborBank)` or `(A, wavelength, orientation, ...)`).
+/// @param A                 2-D real image.
+/// @param wavelengthOrBank  Gabor filter bank object or wavelength scalar (`>= 2`).
+/// @param opts              Orientation and optional Name-Value pairs when @p wavelengthOrBank is scalar.
+/// @param outs              Output slice `[mag[, phase]]`.
+/// @param mr                Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IMAGE_API void imgaborfilt(const Value &A, const Value &wavelengthOrBank, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param A            2-D real image.
-/// @param wavelength   Sinusoid wavelength in pixels/cycle (`>= 2`).
-/// @param orientation  Filter orientation angle in degrees.
-/// @param opts         Optional Name-Value pairs (`"SpatialFrequencyBandwidth"`, `"SpatialAspectRatio"`).
-/// @param mr           Memory resource for output allocation (`nullptr` for process default).
-/// @return             Magnitude response matrix @p mag.
-[[nodiscard]] inline Value imgaborfilt(const Value &A, const Value &wavelength, const Value &orientation, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; imgaborfilt(A, wavelength, orientation, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
+/// @param A                 2-D real image.
+/// @param wavelengthOrBank  Gabor filter bank object or wavelength scalar (`>= 2`).
+/// @param opts              Orientation and optional Name-Value pairs when @p wavelengthOrBank is scalar.
+/// @param mr                Memory resource for output allocation (`nullptr` for process default).
+/// @return                  Magnitude response matrix or 3-D bank @p mag.
+[[nodiscard]] inline Value imgaborfilt(const Value &A, const Value &wavelengthOrBank, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value o; imgaborfilt(A, wavelengthOrBank, opts, keel::MutArrayRef<Value>(&o, 1u), mr); return o; }
 
 /// @brief Typed multi-output @ref imgaborfilt.
-/// @tparam N           Number of outputs (`N == 2u`).
-/// @param A            2-D real image.
-/// @param wavelength   Sinusoid wavelength in pixels/cycle (`>= 2`).
-/// @param orientation  Filter orientation angle in degrees.
-/// @param opts         Optional Name-Value pairs (`"SpatialFrequencyBandwidth"`, `"SpatialAspectRatio"`).
-/// @param mr           Memory resource for output allocation (`nullptr` for process default).
-/// @return             Structured tuple `[mag, phase]`.
+/// @tparam N                Number of outputs (`N == 2u`).
+/// @param A                 2-D real image.
+/// @param wavelengthOrBank  Gabor filter bank object or wavelength scalar (`>= 2`).
+/// @param opts              Orientation and optional Name-Value pairs when @p wavelengthOrBank is scalar.
+/// @param mr                Memory resource for output allocation (`nullptr` for process default).
+/// @return                  Structured tuple `[mag, phase]`.
 template <keel::usize N> requires (N == 2u)
-[[nodiscard]] inline ValueOut<N> imgaborfilt(const Value &A, const Value &wavelength, const Value &orientation, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; imgaborfilt(A, wavelength, orientation, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
+[[nodiscard]] inline ValueOut<N> imgaborfilt(const Value &A, const Value &wavelengthOrBank, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr) { Value outBuf_[N]; imgaborfilt(A, wavelengthOrBank, opts, keel::MutArrayRef<Value>(outBuf_, N), mr); return moveValueOut<N>(outBuf_); }
 
 /// @brief Non-local means denoising (`[J, estDoS] = imnlmfilt(A, ...)`).
 /// @param A     2-D grayscale image (at least `21 x 21`).
@@ -2254,21 +2400,21 @@ template <keel::usize N> requires (N == 2u)
 [[nodiscard]] NUMKIT_IMAGE_API Value col2im(const Value &B, const Value &blockSz, const Value &matSz, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 /// @brief Edge-preserving bilateral filter (`B = imbilatfilt(I[, degreeOfSmoothing, spatialSigma, ...])`).
-/// @param I     Input 2-D grayscale image.
-/// @param opts  Optional smoothing degree, spatial sigma, and trailing options.
+/// @param I     Input 2-D grayscale or 3-channel RGB image.
+/// @param opts  Optional smoothing degree, spatial sigma, and Name-Value options (`"NeighborhoodSize"`, `"Padding"`).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
 /// @return      Bilateral-filtered image matching input class.
 [[nodiscard]] NUMKIT_IMAGE_API Value imbilatfilt(const Value &I, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
 
 // ── Mathematical Morphology ─────────────────────────────────────────────────
 
-/// @brief Construct a morphological structuring element (`SE = strel(shape, params...)`).
-/// @param shape  Structuring element shape (`"square"`, `"rectangle"`, `"diamond"`, `"disk"`, `"line"`, `"arbitrary"`).
+/// @brief Construct a morphological structuring element (`SE = strel(shape, params...)` or `strel(nhood)`).
+/// @param shape  Structuring element shape (`"square"`, `"rectangle"`, `"diamond"`, `"disk"`, `"line"`, `"octagon"`, `"sphere"`, `"cube"`, `"cuboid"`, `"arbitrary"`) or an arbitrary neighbourhood array.
 /// @param p1     First shape parameter or arbitrary neighbourhood mask.
 /// @param p2     Optional second shape parameter (line angle, disk line count, or rectangle width).
 /// @param p3     Optional third compatibility parameter.
 /// @param mr     Memory resource for output allocation (`nullptr` for process default).
-/// @return       Structuring element scalar struct with `Neighborhood` and `Dimensionality`.
+/// @return       `strel` object with `Neighborhood` and `Dimensionality` properties.
 [[nodiscard]] NUMKIT_IMAGE_API Value strel(const Value &shape = Value(), const Value &p1 = Value(), const Value &p2 = Value(), const Value &p3 = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Morphological erosion (`J = imerode(A, se, ...)`).
@@ -2332,12 +2478,12 @@ template <keel::usize N> requires (N == 2u)
 /// @return        Reconstructed image matching input class.
 [[nodiscard]] NUMKIT_IMAGE_API Value imreconstruct(const Value &marker, const Value &mask, const Value &conn = Value(), keel::Allocator *mr = nullptr);
 
-/// @brief Fill holes in a binary image (`J = imfill(BW, 'holes'[, conn])`).
-/// @param BW                Binary or numeric image.
-/// @param locationsOrHoles  Mode string (`"holes"`).
-/// @param conn              Optional background connectivity (`4` or `8`, default `4`).
+/// @brief Fill holes or connected background regions from seeds (`J = imfill(BW, 'holes' | locations[, conn])`).
+/// @param BW                2-D or 3-D binary or numeric image.
+/// @param locationsOrHoles  Mode string (`"holes"`) or 1-based seed coordinates/linear indices.
+/// @param conn              Optional connectivity (`4`/`8` for 2-D, `6`/`18`/`26` for 3-D).
 /// @param mr                Memory resource for output allocation (`nullptr` for process default).
-/// @return                  Hole-filled image matching input class.
+/// @return                  Filled image.
 [[nodiscard]] NUMKIT_IMAGE_API Value imfill(const Value &BW, const Value &locationsOrHoles, const Value &conn = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Find regional maxima (`BW = imregionalmax(I[, conn])`).

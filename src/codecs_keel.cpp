@@ -3,6 +3,7 @@
 // Thin PRIVATE adapters bridging NumKit's internal image codec headers
 // (PNG, JPEG, BMP, TGA, PNM, TIFF) to keel::imagefile.
 
+#include <keel/algo.h>
 #include <keel/arena.h>
 #include <keel/core.h>
 #include <keel/format.h>
@@ -12,6 +13,8 @@
 #include <keel/fs.h>
 #include <keel/string.h>
 #include <stem/image.h>
+#include "type_gates.hpp"
+#include "image_internal.hpp"
 #include "png_codec.hpp"
 #include "jpeg_codec.hpp"
 #include "bmp_codec.hpp"
@@ -294,6 +297,43 @@ Value readPng(const keel::u8 *data, keel::usize len,
     return readPngWithMap(data, len, mr).first;
 }
 
+PngImreadResult readPngForImread(const keel::u8 *data, keel::usize len,
+                                 keel::Allocator *mr) {
+    keel::imagefile::ImageDecodeOptions opts;
+    opts.expand_indexed = false;
+    auto res = keel::imagefile::decode_png(toRef(data, len), opts);
+    if (!res) {
+        throw Error("imread: failed to decode PNG",
+                    0, 0, "imread", "", "numkit:imread:png");
+    }
+    const auto &img = res.value();
+    PngImreadResult out;
+    out.map = paletteToValue(img, mr, /*emptyMatrixWhenNone=*/true);
+
+    const keel::usize H = img.height;
+    const keel::usize W = img.width;
+    const keel::usize C = img.channels;
+    if (C == 2u || C == 4u) {
+        const ValueType vt = mapSampleType(img.sample_type);
+        const keel::usize elemBytes = keel::imagefile::sample_byte_size(img.sample_type);
+        const keel::usize planeBytes = H * W * elemBytes;
+        const keel::usize cColor = C - 1u;
+
+        Value full = keelImageToValue(img, mr, /*promoteGaToRgba=*/false);
+        const keel::u8 *srcBytes = typedBytesConst(full, vt);
+        out.image = (cColor == 1u) ? Value::matrix(H, W, vt, mr)
+                                   : Value::matrix3d(H, W, cColor, vt, mr);
+        out.alpha = Value::matrix(H, W, vt, mr);
+        keel::copy_n(srcBytes, cColor * planeBytes, typedBytesMut(out.image, vt));
+        keel::copy_n(srcBytes + cColor * planeBytes, planeBytes, typedBytesMut(out.alpha, vt));
+        return out;
+    }
+
+    out.image = keelImageToValue(img, mr, /*promoteGaToRgba=*/false);
+    out.alpha = Value::matrix(0, 0, ValueType::DOUBLE, mr);
+    return out;
+}
+
 keel::String writePngToBytes(const Value &A, keel::i32 level) {
     auto packed = packStandardImage(
         A, /*allowU16=*/true, /*allow4Ch=*/true,
@@ -303,6 +343,111 @@ keel::String writePngToBytes(const Value &A, keel::i32 level) {
     auto res = keel::imagefile::encode_png(packed.view(), opts);
     if (!res) {
         throw Error("imwrite: failed to encode PNG",
+                    0, 0, "imwrite", "", "numkit:imwrite:png");
+    }
+    return toKeelString(res.value());
+}
+
+keel::String writePngExToBytes(const Value &A, const Value &cmap,
+                               const Value &alpha, keel::i32 level) {
+    const bool hasCmap = !cmap.isUnset() && !cmap.isEmpty();
+    const bool hasAlpha = !alpha.isUnset() && !alpha.isEmpty();
+    if (!hasCmap && !hasAlpha) {
+        return writePngToBytes(A, level);
+    }
+
+    const keel::usize H = A.dims().rows();
+    const keel::usize W = A.dims().cols();
+    if (H == 0u || W == 0u) {
+        throw Error("imwrite: empty image matrix",
+                    0, 0, "imwrite", "", "numkit:imwrite:empty");
+    }
+
+    if (hasCmap) {
+        internal::requireColormap(cmap, "imwrite", 2);
+        if (A.dims().is3D() && A.dims().pages() != 1u) {
+            throw Error("imwrite: indexed image X must be 2-D",
+                        0, 0, "imwrite", "", "numkit:imwrite:indexedShape");
+        }
+        const keel::usize K = cmap.dims().rows();
+        keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+        keel::Array<keel::u16> pal(K * 3u, 0u, scratch.allocator());
+        stem::image::colmajor_palette_to_interleaved_u16(
+            cmap.viewDouble(scratch), K, 255.0, pal.as_mut_ref());
+
+        PackedImageBuffer packed;
+        packed.width = keel::as<keel::u32>(W);
+        packed.height = keel::as<keel::u32>(H);
+        packed.channels = 1u;
+        packed.sampleType = keel::imagefile::SampleType::U8;
+        packed.bytes.resize(H * W);
+
+        if (A.type() == ValueType::UINT8) {
+            stem::image::planar_to_interleaved_bytes(
+                A.asArrayRef<keel::u8>(), H, W, 1u, 1u, packed.bytes.as_mut_ref());
+        } else {
+            keel::Array<keel::u8> idxU8(H * W, 0u, scratch.allocator());
+            keel::transform(A.viewDouble(scratch), [](keel::f64 v) noexcept {
+                const keel::f64 z = keel::is_finite(v) ? (keel::round(v) - 1.0) : 0.0;
+                return keel::as<keel::u8>(keel::clamp(z, 0.0, 255.0));
+            }, idxU8.as_mut_ref());
+            stem::image::planar_to_interleaved_bytes(
+                idxU8.as_ref(), H, W, 1u, 1u, packed.bytes.as_mut_ref());
+        }
+
+        keel::imagefile::PngEncodeOptions opts;
+        opts.compression_level = level;
+        opts.palette = pal.as_ref();
+        auto res = keel::imagefile::encode_png(packed.view(), opts);
+        if (!res) {
+            throw Error("imwrite: failed to encode indexed PNG",
+                        0, 0, "imwrite", "", "numkit:imwrite:png");
+        }
+        return toKeelString(res.value());
+    }
+
+    // PNG with explicit 'Alpha' channel
+    const keel::usize C = (A.numel() == H * W) ? 1u : ((A.numel() == H * W * 3u) ? 3u : 0u);
+    if (C == 0u) {
+        throw Error("imwrite: 'Alpha' requires a 1-channel grayscale or 3-channel RGB image",
+                    0, 0, "imwrite", "", "numkit:imwrite:alphaColorShape");
+    }
+    if (alpha.dims().rows() != H || alpha.dims().cols() != W || alpha.numel() != H * W) {
+        throw Error("imwrite: 'Alpha' must be a 2-D matrix with the same H x W size as A",
+                    0, 0, "imwrite", "", "numkit:imwrite:alphaShape");
+    }
+
+    const bool is16 = (A.type() == ValueType::UINT16) || (alpha.type() == ValueType::UINT16);
+    const Value A_conv = is16
+        ? ((A.type() == ValueType::UINT16) ? A : im2uint16(A))
+        : ((A.type() == ValueType::UINT8)  ? A : detail::im2uint8(A, nullptr));
+    const Value al_conv = is16
+        ? ((alpha.type() == ValueType::UINT16) ? alpha : im2uint16(alpha))
+        : ((alpha.type() == ValueType::UINT8)  ? alpha : detail::im2uint8(alpha, nullptr));
+
+    const ValueType vt = is16 ? ValueType::UINT16 : ValueType::UINT8;
+    const keel::usize elemBytes = is16 ? 2u : 1u;
+    const keel::usize planeBytes = H * W * elemBytes;
+
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    keel::Array<keel::u8> planar((C + 1u) * planeBytes, 0u, scratch.allocator());
+    keel::copy_n(typedBytesConst(A_conv, vt), C * planeBytes, planar.data());
+    keel::copy_n(typedBytesConst(al_conv, vt), planeBytes, planar.data() + C * planeBytes);
+
+    PackedImageBuffer packed;
+    packed.width = keel::as<keel::u32>(W);
+    packed.height = keel::as<keel::u32>(H);
+    packed.channels = keel::as<keel::u16>(C + 1u);
+    packed.sampleType = is16 ? keel::imagefile::SampleType::U16 : keel::imagefile::SampleType::U8;
+    packed.bytes.resize((C + 1u) * planeBytes);
+    stem::image::planar_to_interleaved_bytes(
+        planar.as_ref(), H, W, C + 1u, elemBytes, packed.bytes.as_mut_ref());
+
+    keel::imagefile::PngEncodeOptions opts;
+    opts.compression_level = level;
+    auto res = keel::imagefile::encode_png(packed.view(), opts);
+    if (!res) {
+        throw Error("imwrite: failed to encode PNG with Alpha",
                     0, 0, "imwrite", "", "numkit:imwrite:png");
     }
     return toKeelString(res.value());

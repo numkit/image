@@ -230,6 +230,7 @@ void imread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *pc
             auto pair = readTiffWithMap(buf, page, mr);
             outs[0] = keel::move(pair.first);
             outs[1] = keel::move(pair.second);
+            if (outs.size() >= 3u) outs[2] = Value::matrix(0, 0, ValueType::DOUBLE, mr);
         } else if (!outs.empty()) {
             outs[0] = readTiff(buf, page, mr);
         }
@@ -239,39 +240,48 @@ void imread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *pc
     const auto *data = reinterpret_cast<const keel::u8 *>(bytes.data());
     const keel::usize len = bytes.size();
     if (len >= 8u && data[0] == 0x89u && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') {
-        if (outs.size() >= 2u) {
-            auto pair = readPngWithMap(data, len, mr);
-            outs[0] = keel::move(pair.first);
-            outs[1] = keel::move(pair.second);
-            return;
-        }
+        auto pngRes = readPngForImread(data, len, mr);
+        if (!outs.empty()) outs[0] = keel::move(pngRes.image);
+        if (outs.size() >= 2u) outs[1] = keel::move(pngRes.map);
+        if (outs.size() >= 3u) outs[2] = keel::move(pngRes.alpha);
+        return;
     }
     if (!outs.empty()) {
         outs[0] = imreadFromBytes(bytes, mr);
+        if (outs.size() >= 2u) outs[1] = Value::matrix(0, 0, ValueType::DOUBLE, mr);
+        if (outs.size() >= 3u) outs[2] = Value::matrix(0, 0, ValueType::DOUBLE, mr);
     }
 }
 
 void imwrite(const Value &A, const Value &filename, keel::ArrayRef<Value> opts,
              PluginContext *pctx, keel::Allocator *mr)
 {
-    if (!filename.isText()) {
+    const bool isIndexed = !filename.isText() && filename.isNumeric() && !opts.empty() && opts[0].isText();
+    const Value cmap = isIndexed ? filename : Value();
+    const Value &pathVal = isIndexed ? opts[0] : filename;
+    keel::ArrayRef<Value> rem = isIndexed ? opts.slice(1u) : opts;
+
+    if (!pathVal.isText()) {
         throw Error("imwrite: path must be a string",
                     0, 0, "imwrite", "", "numkit:imwrite:type");
     }
-    const keel::String path = filename.toString(mr);
-    const keel::String ext = lowerExt(path);
+    const keel::String path = pathVal.toString(mr);
+    keel::String ext = lowerExt(path);
+    keel::ArrayRef<Value> nvOpts = rem;
+    if (!rem.empty() && rem[0].isText()) {
+        const keel::String fmt = rem[0].toString(mr);
+        if (fmt.is_one_of_ignore_ascii_case(
+                {"png", "tif", "tiff", "bmp", "tga", "jpg", "jpeg", "pnm", "ppm", "pgm", "pbm"})) {
+            ext = keel::String::from(fmt.as_ref(), mr);
+            ext.to_ascii_lower_in_place();
+            nvOpts = rem.slice(1u);
+        }
+    }
 
     if (ext == "tif" || ext == "tiff") {
         keel::String compression = keel::String::from("none", mr);
         bool appendMode = false;
-        keel::ArrayRef<Value> nvOpts = opts;
-        if (!opts.empty() && opts[0].isText()) {
-            const keel::String fmt = opts[0].toString(mr);
-            if (fmt.equals_ignore_ascii_case("tif") || fmt.equals_ignore_ascii_case("tiff")) {
-                nvOpts = opts.slice(1u);
-            }
-        }
-        argcheck::ArgParser ap(nvOpts, "imwrite", 3);
+        argcheck::ArgParser ap(nvOpts, "imwrite", isIndexed ? 4 : 3);
         ap.forEachRawNvPair([&](keel::StringRef key, const Value &v) {
             if (key.equals_ignore_ascii_case("compression")) {
                 compression = v.toString(mr);
@@ -304,6 +314,28 @@ void imwrite(const Value &A, const Value &filename, keel::ArrayRef<Value> opts,
         return;
     }
 
+    if (ext == "png") {
+        Value alphaVal;
+        argcheck::ArgParser ap(nvOpts, "imwrite", isIndexed ? 4 : 3);
+        ap.forEachRawNvPair([&](keel::StringRef key, const Value &v) {
+            if (key.equals_ignore_ascii_case("alpha")) {
+                alphaVal = v;
+            } else {
+                throw Error(keel::format("imwrite PNG: unknown NV key '{}'", key),
+                            0, 0, "imwrite", "", "numkit:imwrite:badNVKey");
+            }
+        }, "badNVName", "badNVName");
+
+        auto rp = resolvePathCtx(pctx, path);
+        if (!rp.fs) {
+            throw Error(keel::format("imwrite: no filesystem for '{}'", path),
+                        0, 0, "imwrite", "", "numkit:imwrite:write");
+        }
+        const keel::String bytes = writePngExToBytes(A, cmap, alphaVal, 6);
+        rp.fs->writeFileBytes(rp.path, bytes);
+        return;
+    }
+
     auto rp = resolvePathCtx(pctx, path);
     if (!rp.fs) {
         throw Error(keel::format("imwrite: no filesystem for '{}'", path),
@@ -315,7 +347,7 @@ void imwrite(const Value &A, const Value &filename, keel::ArrayRef<Value> opts,
 
 Value imfinfo(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *pctx, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (!filename.isText()) {
         throw Error("imfinfo: path must be a string",
                     0, 0, "imfinfo", "", "numkit:imfinfo:type");

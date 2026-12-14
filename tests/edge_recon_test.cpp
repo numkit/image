@@ -259,10 +259,8 @@ TEST_F(EdgeReconTest, ImfilterDoubleFastPathPreserved)
 }
 
 // SIMD fast path for flat-SE morphology on logical/uint8 must produce
-// EXACTLY the generic reduction's result. Values pinned from the
-// pre-optimization engine. (imdilate/imerode/imopen also match MATLAB here;
-// imclose's border differs from MATLAB — that's a separate correctness item,
-// not changed by this perf work.)
+// EXACTLY the generic reduction's result. Values pinned to MATLAB
+// (including imclose border padding with class minimum).
 TEST_F(EdgeReconTest, MorphologyFlatSEPreserved)
 {
     eval("bw = false(12,15); bw(3:9,4:11)=true; bw(1,1)=true; bw(12,15)=true;");
@@ -274,7 +272,7 @@ TEST_F(EdgeReconTest, MorphologyFlatSEPreserved)
     EXPECT_DOUBLE_EQ(sc("nnz(e)"), 12.0);
     EXPECT_DOUBLE_EQ(sc("double(e(3,4))"), 0.0);
     eval("c = imclose(bw, strel('disk',2));");
-    EXPECT_DOUBLE_EQ(sc("nnz(c)"), 76.0);
+    EXPECT_DOUBLE_EQ(sc("nnz(c)"), 60.0);
     eval("o = imopen(bw, strel('square',3));");
     EXPECT_DOUBLE_EQ(sc("nnz(o)"), 56.0);
     // uint8 grayscale dilate/erode — square and disk SEs.

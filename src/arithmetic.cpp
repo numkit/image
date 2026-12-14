@@ -24,20 +24,97 @@ namespace numkit::image {
 
 namespace {
 
-Value binop(const Value &x, const Value &y, stem::image::ArithOp op, keel::Allocator *mr) {
+void checkImarithClass(const Value &x, const char *fn)
+{
+    const ValueType t = x.type();
+    if (!isFloatType(t) && t != ValueType::LOGICAL && !internal::isStdImageIntClass(t))
+        throw Error(keel::format("{}: unsupported image class", fn), 0, 0, fn, "",
+                    keel::format("numkit:{}:badtype", fn));
+}
+
+ValueType classFromString(const Value &v, const char *fn)
+{
+    if (!v.isText())
+        throw Error(keel::format("{}: output class must be a string", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:badclass", fn));
+    const keel::String s = v.toString();
+    if (s.equals_ignore_ascii_case("double"))  return ValueType::DOUBLE;
+    if (s.equals_ignore_ascii_case("single"))  return ValueType::SINGLE;
+    if (s.equals_ignore_ascii_case("uint8"))   return ValueType::UINT8;
+    if (s.equals_ignore_ascii_case("uint16"))  return ValueType::UINT16;
+    if (s.equals_ignore_ascii_case("int16"))   return ValueType::INT16;
+    if (s.equals_ignore_ascii_case("logical")) return ValueType::LOGICAL;
+    throw Error(keel::format("{}: unrecognized output class '{}'", fn, s),
+                0, 0, fn, "", keel::format("numkit:{}:badclass", fn));
+}
+
+Value binop(const Value &x, const Value &y, stem::image::ArithOp op,
+            const Value &outClassOpt, const char *fn, keel::Allocator *mr)
+{
+    if ((!x.isNumeric() && !x.isLogical()) || x.isComplex() ||
+        (!y.isNumeric() && !y.isLogical()) || y.isComplex())
+        throw Error(keel::format("{}: inputs must be real numeric or logical", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:type", fn));
+    checkImarithClass(x, fn);
+    checkImarithClass(y, fn);
+
+    const bool xs = x.isScalar();
+    const bool ys = y.isScalar();
+    if (op == stem::image::ArithOp::AbsDiff) {
+        if (x.dims() != y.dims())
+            throw Error("imabsdiff: inputs must be the same size",
+                        0, 0, fn, "", "numkit:imabsdiff:sizeMismatch");
+    } else if (!xs && !ys && x.dims() != y.dims()) {
+        throw Error(keel::format("{}: non-scalar inputs must be the same size", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:sizeMismatch", fn));
+    }
+
+    ValueType defaultType = x.type();
+    if (xs && !ys) {
+        defaultType = y.type();
+        const bool ok = (x.type() == ValueType::DOUBLE) || (x.type() == y.type()) ||
+                        (op == stem::image::ArithOp::Multiply &&
+                         (x.type() == ValueType::LOGICAL || y.type() == ValueType::LOGICAL));
+        if (!ok)
+            throw Error(keel::format("{}: scalar operand class incompatible with array", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:classMismatch", fn));
+    } else if (ys && !xs) {
+        defaultType = x.type();
+        const bool ok = (y.type() == ValueType::DOUBLE) || (y.type() == x.type()) ||
+                        (op == stem::image::ArithOp::Multiply &&
+                         (x.type() == ValueType::LOGICAL || y.type() == ValueType::LOGICAL));
+        if (!ok)
+            throw Error(keel::format("{}: scalar operand class incompatible with array", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:classMismatch", fn));
+    } else {
+        if (x.type() == y.type()) {
+            defaultType = x.type();
+        } else if (op == stem::image::ArithOp::Multiply &&
+                   (x.type() == ValueType::LOGICAL || y.type() == ValueType::LOGICAL)) {
+            defaultType = (x.type() == ValueType::LOGICAL) ? y.type() : x.type();
+        } else {
+            throw Error(keel::format("{}: inputs must have the same class", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:classMismatch", fn));
+        }
+    }
+
+    const ValueType outType = (!outClassOpt.isUnset() && !outClassOpt.isEmpty())
+        ? classFromString(outClassOpt, fn)
+        : defaultType;
+
     const keel::usize n = keel::max(x.numel(), y.numel());
-    const Dims &outDims = (x.isScalar() && !y.isScalar()) ? y.dims() : x.dims();
-    if (n == 0u) return Value::forDims(outDims, x.type(), mr);
+    const Dims &outDims = (xs && !ys) ? y.dims() : x.dims();
+    if (n == 0u) return Value::forDims(outDims, outType, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> acc(n, 0.0, scratch.allocator());
     stem::image::imarith_binary(op, x.viewDouble(scratch), y.viewDouble(scratch), acc.as_mut_ref());
-    if (x.type() == ValueType::LOGICAL) {
+    if (outType == ValueType::LOGICAL) {
         keel::Array<keel::u8> lbuf(n, 0u, scratch.allocator());
         stem::image::saturate_logical_u8(acc.as_ref(), lbuf.as_mut_ref());
         return Value::fromBuffer(outDims, lbuf.as_ref(), ValueType::LOGICAL, mr);
     }
-    return Value::fromBuffer(outDims, acc.as_ref(), x.type(), mr);
+    return Value::fromBuffer(outDims, acc.as_ref(), outType, mr);
 }
 
 Value unopComplement(const Value &x, keel::f64 cmax, keel::Allocator *mr) {
@@ -55,17 +132,11 @@ Value unopComplement(const Value &x, keel::f64 cmax, keel::Allocator *mr) {
     return Value::fromBuffer(x.dims(), acc.as_ref(), x.type(), mr);
 }
 
-// Saturated max/min for X's class.
+// Saturated complement anchor for X's class.
 inline keel::f64 classMax(ValueType t) {
+    if (t == ValueType::INT8 || t == ValueType::INT16 || t == ValueType::INT32)
+        return -1.0;
     return internal::classPeakValue(t);
-}
-
-void checkImarithClass(const Value &x)
-{
-    const ValueType t = x.type();
-    if (!isFloatType(t) && t != ValueType::LOGICAL && !internal::isStdImageIntClass(t))
-        throw Error("imarith: unsupported image class", 0, 0, "imarith", "",
-                    "numkit:imarith:badtype");
 }
 
 void checkImlincombArgs(keel::ArrayRef<keel::f64> coefs,
@@ -105,22 +176,6 @@ void checkImapplymatrixArgs(const Value &M, const Value &x, ValueType output_cla
                     0, 0, "imapplymatrix", "", "numkit:imapplymatrix:badtype");
 }
 
-ValueType classFromString(const Value &v)
-{
-    if (!v.isText())
-        throw Error("imlincomb: output_class must be a string",
-                    0, 0, "imlincomb", "", "numkit:imlincomb:badclass");
-    const keel::String s = v.toString();
-    if (s == "double")  return ValueType::DOUBLE;
-    if (s == "single")  return ValueType::SINGLE;
-    if (s == "uint8")   return ValueType::UINT8;
-    if (s == "uint16")  return ValueType::UINT16;
-    if (s == "int16")   return ValueType::INT16;
-    if (s == "logical") return ValueType::LOGICAL;
-    throw Error("imlincomb: unrecognised output_class", 0, 0, "imlincomb", "",
-                "numkit:imlincomb:badclass");
-}
-
 Value imlincomb_compute(keel::ArrayRef<keel::f64> coefs, keel::ArrayRef<Value> images,
                         ValueType output_class, keel::Allocator *mr)
 {
@@ -145,33 +200,27 @@ Value imlincomb_compute(keel::ArrayRef<keel::f64> coefs, keel::ArrayRef<Value> i
 
 Value imadd(const Value &x, const Value &y, const Value &outclass, keel::Allocator *mr)
 {
-    (void)outclass;
-    checkImarithClass(x);
-    return binop(x, y, stem::image::ArithOp::Add, mr);
+    return binop(x, y, stem::image::ArithOp::Add, outclass, "imadd", mr);
 }
 
 Value imsubtract(const Value &x, const Value &y, keel::Allocator *mr) {
-    checkImarithClass(x);
-    return binop(x, y, stem::image::ArithOp::Subtract, mr);
+    return binop(x, y, stem::image::ArithOp::Subtract, Value(), "imsubtract", mr);
 }
 
 Value immultiply(const Value &x, const Value &y, keel::Allocator *mr) {
-    checkImarithClass(x);
-    return binop(x, y, stem::image::ArithOp::Multiply, mr);
+    return binop(x, y, stem::image::ArithOp::Multiply, Value(), "immultiply", mr);
 }
 
 Value imdivide(const Value &x, const Value &y, keel::Allocator *mr) {
-    checkImarithClass(x);
-    return binop(x, y, stem::image::ArithOp::Divide, mr);
+    return binop(x, y, stem::image::ArithOp::Divide, Value(), "imdivide", mr);
 }
 
 Value imabsdiff(const Value &x, const Value &y, keel::Allocator *mr) {
-    checkImarithClass(x);
-    return binop(x, y, stem::image::ArithOp::AbsDiff, mr);
+    return binop(x, y, stem::image::ArithOp::AbsDiff, Value(), "imabsdiff", mr);
 }
 
 Value imcomplement(const Value &x, keel::Allocator *mr) {
-    checkImarithClass(x);
+    checkImarithClass(x, "imcomplement");
     return unopComplement(x, classMax(x.type()), mr);
 }
 
@@ -181,7 +230,7 @@ Value imlincomb(const Value &k1, const Value &a1, keel::ArrayRef<Value> opts, ke
     ValueType out_class = ValueType::DOUBLE;
     const Value &last = opts.empty() ? a1 : opts.back();
     if (last.isText()) {
-        out_class = classFromString(last);
+        out_class = classFromString(last, "imlincomb");
         total -= 1u;
     } else {
         out_class = a1.type();
@@ -215,11 +264,19 @@ Value imlincomb(const Value &k1, const Value &a1, keel::ArrayRef<Value> opts, ke
     return imlincomb_compute(coefs.as_ref(), images.as_ref(), out_class, mr);
 }
 
-Value imapplymatrix(const Value &m, const Value &x, const Value &outclass, keel::Allocator *mr)
+Value imapplymatrix(const Value &m, const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    const ValueType output_class = (!outclass.isUnset() && !outclass.isEmpty() && outclass.isText())
-        ? classFromString(outclass)
-        : x.type();
+    argcheck::checkNargin(2u + opts.size(), 2u, 4u, "imapplymatrix");
+    Value bias;
+    ValueType output_class = x.type();
+    if (opts.size() == 1u && !opts[0].isUnset() && !opts[0].isEmpty()) {
+        if (opts[0].isText()) output_class = classFromString(opts[0], "imapplymatrix");
+        else bias = opts[0];
+    } else if (opts.size() == 2u) {
+        if (!opts[0].isUnset() && !opts[0].isEmpty()) bias = opts[0];
+        if (!opts[1].isUnset() && !opts[1].isEmpty()) output_class = classFromString(opts[1], "imapplymatrix");
+    }
+
     checkImapplymatrixArgs(m, x, output_class);
     const auto &dx = x.dims();
     const keel::usize Mrows = m.dims().rows();
@@ -228,18 +285,31 @@ Value imapplymatrix(const Value &m, const Value &x, const Value &outclass, keel:
     const keel::usize plane = H * W;
     const Dims outDims = (Mrows == 1u) ? Dims{H, W} : Dims{H, W, Mrows};
 
+    const bool hasBias = !bias.isUnset() && !bias.isEmpty();
+    if (hasBias) {
+        if (!bias.isNumeric())
+            throw Error("imapplymatrix: offset vector must be numeric",
+                        0, 0, "imapplymatrix", "", "numkit:imapplymatrix:biasType");
+        if (bias.numel() != 1u && bias.numel() != Mrows)
+            throw Error("imapplymatrix: offset length must be 1 or match rows of M",
+                        0, 0, "imapplymatrix", "", "numkit:imapplymatrix:biasSize");
+    }
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (m.isComplex() || x.isComplex()) {
         Value out = Value::forDims(outDims, ValueType::COMPLEX, mr);
-        stem::image::imapplymatrix_complex(
-            m.viewMatComplex(scratch), x.viewComplex(scratch), plane,
-            keel::MutArrayRef<keel::c64>(out.complexDataMut(), Mrows * plane));
+        keel::MutArrayRef<keel::c64> outRef(out.complexDataMut(), Mrows * plane);
+        stem::image::imapplymatrix_complex(m.viewMatComplex(scratch), x.viewComplex(scratch), plane, outRef);
+        if (hasBias)
+            stem::image::imapplymatrix_add_bias_complex(outRef, Mrows, plane, bias.viewComplex(scratch));
         return out;
     }
 
     keel::Array<keel::f64> acc(Mrows * plane, 0.0, scratch.allocator());
     stem::image::imapplymatrix_real(m.viewMatDouble(scratch), x.viewDouble(scratch),
                                     plane, acc.as_mut_ref());
+    if (hasBias)
+        stem::image::imapplymatrix_add_bias(acc.as_mut_ref(), Mrows, plane, bias.viewDouble(scratch));
     return Value::fromBuffer(outDims, acc.as_ref(), output_class, mr);
 }
 
