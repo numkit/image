@@ -20,6 +20,8 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 #include <stem/image.h>
 
 namespace numkit::image {
@@ -692,9 +694,9 @@ keel::u32 parseBordersValue(const Value &val, bool is3d)
                         0, 0, "imkeepborder", "", "numkit:imkeepborder:badBorder");
         keel::Array<keel::usize> idx(n, 0u, scratch.allocator());
         keel::iota(idx, keel::usize{0});
-        keel::for_each(idx, [&](keel::usize i) { addName(val.stringElemRef(i)); });
+        keel::for_each(idx, [&](keel::usize i) { addName(strings::elemRef(val, i)); });
     } else if (val.isCell()) {
-        const auto cells = val.cellDataVec().as_ref();
+        const auto cells = cells::items(val).as_ref();
         if (cells.empty())
             throw Error("imkeepborder: Borders must not be empty",
                         0, 0, "imkeepborder", "", "numkit:imkeepborder:badBorder");

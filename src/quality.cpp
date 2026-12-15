@@ -20,6 +20,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::image {
 
@@ -154,13 +155,13 @@ MultiSsimOpts parseMultiSsimOpts(keel::StringRef fn, keel::ArrayRef<Value> opts,
 
 Value packQualityMapsCell(keel::ArrayRef<Value> qmaps, keel::Allocator *mr)
 {
-    Value cell = Value::cell(1u, qmaps.size(), mr);
+    Value cell = cells::create(1u, qmaps.size(), mr);
     if (!qmaps.empty()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<keel::usize> idx(qmaps.size(), scratch.allocator());
         keel::iota(idx.as_mut_ref(), keel::usize{0u});
         keel::for_each(idx.as_ref(), [&](keel::usize k) {
-            cell.cellAt(k) = qmaps[k];
+            cells::atMut(cell, k) = qmaps[k];
         });
     }
     return cell;

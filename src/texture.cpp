@@ -13,6 +13,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 #include "texture_detail.hpp"
 
 namespace numkit::image {
@@ -95,9 +97,9 @@ Value graycopropsCompute(const Value &G, const Value &p1, const Value &p2, const
             keel::ArenaTemp sc = keel::get_scratch(mr);
             keel::Array<keel::usize> idxs(a.numel(), 0u, sc.allocator());
             keel::iota(idxs, keel::usize{0});
-            keel::for_each(idxs, [&](keel::usize i) { addProp(a.stringElemRef(i)); });
+            keel::for_each(idxs, [&](keel::usize i) { addProp(strings::elemRef(a, i)); });
         } else if (a.isCell()) {
-            keel::for_each(a.cellDataVec().as_ref(), [&](const Value &c) {
+            keel::for_each(cells::items(a).as_ref(), [&](const Value &c) {
                 if (!c.isText())
                     throw Error("graycoprops: property names must be strings",
                                 0, 0, "graycoprops", "", "numkit:graycoprops:badProperty");

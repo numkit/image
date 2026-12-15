@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
 #include <stem/image.h>
 #include "image_internal.hpp"
 
@@ -313,11 +314,11 @@ Value label2idx(const Value &L, keel::ArrayRef<Value> /*opts*/, keel::Allocator 
     keel::Array<keel::usize> offsets(scratch.allocator());
     const keel::usize maxLab = stem::image::label2idx_csr(
         L.viewDouble(scratch), indices, offsets, scratch.allocator());
-    Value cell = Value::cell(1u, maxLab, mr);
+    Value cell = cells::create(1u, maxLab, mr);
     if (maxLab == 0u) return cell;
 
     keel::usize k = 0u;
-    keel::for_each(cell.cellDataVec().as_mut_ref(), [&](Value &slot) {
+    keel::for_each(cells::itemsMut(cell).as_mut_ref(), [&](Value &slot) {
         const keel::usize beg = offsets[k];
         const keel::usize cnt = offsets[k + 1u] - beg;
         slot = fromBuffer(Dims{cnt, 1u}, indices.as_ref().slice(beg, cnt),

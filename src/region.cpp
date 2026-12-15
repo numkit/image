@@ -24,6 +24,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/datatypes.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::image {
 
@@ -229,7 +230,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         }
         cc.setField(0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
         const keel::usize ku = keel::as<keel::usize>(K);
-        Value pixList = Value::cell(1u, ku, mr);
+        Value pixList = cells::create(1u, ku, mr);
         if (ku > 0u) {
             keel::Allocator *a = mr ? mr : keel::default_allocator();
             keel::Array<keel::usize> counts(ku, 0u, a);
@@ -238,8 +239,8 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
             keel::Array<keel::usize> kIdxs(ku, 0u, a);
             keel::iota(kIdxs.as_mut_ref(), keel::usize{0u});
             keel::for_each(kIdxs.as_ref(), [&](keel::usize k) {
-                pixList.cellAt(k) = Value::matrixUninit(counts[k], 1u, ValueType::DOUBLE, mr);
-                ptrs[k] = pixList.cellAt(k).doubleDataMut();
+                cells::atMut(pixList, k) = Value::matrixUninit(counts[k], 1u, ValueType::DOUBLE, mr);
+                ptrs[k] = cells::atMut(pixList, k).doubleDataMut();
             });
             stem::image::scatter_labels_linear_1based(labels.as_ref(), ku, ptrs.as_mut_ref());
         }
@@ -257,7 +258,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     cc.setField(0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
 
     const keel::usize ku = keel::as<keel::usize>(K);
-    Value pixList = Value::cell(1, ku, mr);
+    Value pixList = cells::create(1, ku, mr);
     if (ku > 0) {
         keel::Allocator *a = mr ? mr : keel::default_allocator();
         keel::Array<keel::usize> counts(ku, 0, a);
@@ -266,8 +267,8 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         keel::Array<keel::usize> kIdxs(ku, 0, a);
         keel::iota(kIdxs.as_mut_ref(), keel::usize{0u});
         keel::for_each(kIdxs.as_ref(), [&](keel::usize k) {
-            pixList.cellAt(k) = Value::matrixUninit(counts[k], 1, ValueType::DOUBLE, mr);
-            ptrs[k] = pixList.cellAt(k).doubleDataMut();
+            cells::atMut(pixList, k) = Value::matrixUninit(counts[k], 1, ValueType::DOUBLE, mr);
+            ptrs[k] = cells::atMut(pixList, k).doubleDataMut();
         });
         stem::image::bw_runs_scatter_linear_1based(rres.runs.as_ref(), H, ptrs.as_mut_ref());
     }
@@ -291,7 +292,7 @@ Value labelmatrixCore(const Value &CC, keel::Allocator *mr)
         keel::MutArrayRef<T> dst = L.asMutArrayRef<T>();
         keel::usize k = 0u;
         if (!dst.empty() && K > 0u) {
-            keel::for_each(info.pixList->cellDataVec().as_ref().slice(0u, K), [&](const Value &cell) {
+            keel::for_each(cells::items(*info.pixList).as_ref().slice(0u, K), [&](const Value &cell) {
                 ++k;
                 stem::image::scatter_cc_label_1based(cell.viewDouble(scratch), k, dst);
             });
@@ -318,7 +319,7 @@ Value cc2bwCore(const Value &CC, const Value &objects_to_keep, keel::Allocator *
     if (K > 0u && !bd.empty()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::usize k = 0u;
-        keel::for_each(info.pixList->cellDataVec().as_ref().slice(0u, K), [&](const Value &cell) {
+        keel::for_each(cells::items(*info.pixList).as_ref().slice(0u, K), [&](const Value &cell) {
             if (keep[k++] != 0u) {
                 stem::image::scatter_cc_label_1based(cell.viewDouble(scratch), 1u, bd);
             }
@@ -422,7 +423,7 @@ Value bwboundariesCore(const Value &BW, keel::i32 conn, bool includeHoles,
         *Aout = numkit::sparse(keel::ArrayRef<Value>(spArgs, 5u), mr);
     }
 
-    return cellFromGrid(keel::as<keel::usize>(totalB), 1u, mr, [&](keel::usize k, keel::usize) -> Value {
+    return cells::fromGrid(keel::as<keel::usize>(totalB), 1u, mr, [&](keel::usize k, keel::usize) -> Value {
         const keel::usize beg = bres.offsets[k];
         const keel::usize P = bres.offsets[k + 1] - beg;
         Value m = Value::matrix(P, 2, ValueType::DOUBLE, mr);

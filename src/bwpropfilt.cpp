@@ -19,6 +19,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::image {
 namespace {
@@ -69,7 +70,7 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
     const Value &pl = need("PixelIdxList");
     info.comp_offsets.reserve(K + 1);
     info.comp_offsets.push_back(0);
-    keel::for_each(pl.cellDataVec().as_ref().slice(0u, K), [&](const Value &cell) {
+    keel::for_each(cells::items(pl).as_ref().slice(0u, K), [&](const Value &cell) {
         stem::image::cc_append_linear_indices_1based(
             cell.viewDouble(scratch), info.H,
             info.pixel_rows, info.pixel_cols, info.comp_offsets);
@@ -187,11 +188,11 @@ Value bwpropfiltCore(const Value &BW, const Value &CC, const Value &marker,
         if (const Value *v = src.get("ImageSize"))
             el.put(keel::String::from("ImageSize"), *v);
         el.put(keel::String::from("NumObjects"), Value::scalar(keel::as<keel::f64>(Kkept), mr));
-        Value cell = Value::cell(1, Kkept, mr);
+        Value cell = cells::create(1, Kkept, mr);
         const Value &orig = *src.get("PixelIdxList");
-        auto dstCells = cell.cellDataVec().as_mut_ref();
+        auto dstCells = cells::itemsMut(cell).as_mut_ref();
         keel::usize k = 0u, w = 0u;
-        keel::for_each(orig.cellDataVec().as_ref().slice(0u, K), [&](const Value &c) {
+        keel::for_each(cells::items(orig).as_ref().slice(0u, K), [&](const Value &c) {
             if (keep[k++]) dstCells[w++] = c;
         });
         el.put(keel::String::from("PixelIdxList"), keel::move(cell));
