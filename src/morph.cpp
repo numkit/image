@@ -19,6 +19,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/object.hpp>
 #include <stem/image.h>
 
 namespace numkit::image {
@@ -90,17 +91,17 @@ void unpackSEList(const Value &SE, keel::StringRef fn, keel::Array<SEColMajor> &
     };
 
     if (SE.isObject()) {
-        if (SE.objectClassNameRef() != "strel")
+        if (objects::classNameRef(SE) != "strel")
             throw Error(keel::format("{}: expected strel object", fn),
                         0, 0, fn, "", keel::format("numkit:{}:badSE", fn));
-        const keel::usize K = SE.objectCount();
+        const keel::usize K = objects::count(SE);
         if (K == 0u)
             throw Error(keel::format("{}: strel array cannot be empty", fn),
                         0, 0, fn, "", keel::format("numkit:{}:badSE", fn));
         keel::Array<keel::usize> idxs(K, 0u, scratch.allocator());
         keel::iota(idxs, keel::usize{0});
         keel::for_each(idxs, [&](keel::usize k) {
-            const ObjectState *st = SE.objectStateAt(k);
+            const ObjectState *st = objects::stateAt(SE, k);
             if (!st)
                 throw Error(keel::format("{}: corrupt strel object", fn),
                             0, 0, fn, "", keel::format("numkit:{}:badSE", fn));
@@ -381,7 +382,7 @@ Value strelCore(keel::StringRef shape, keel::ArrayRef<keel::f64> params,
     st->className = keel::String("strel", objAlloc);
     st->props.put(keel::String("Neighborhood", objAlloc), keel::move(nhood));
     st->props.put(keel::String("Dimensionality", objAlloc), Value::scalar(dimVal, objAlloc));
-    return Value::object("strel", keel::move(st), /*isHandle=*/false, objAlloc);
+    return objects::create("strel", keel::move(st), /*isHandle=*/false, objAlloc);
 }
 
 Value imreconstructCore(const Value &marker, const Value &mask, keel::i32 conn, keel::Allocator *mr)
@@ -1391,8 +1392,8 @@ void registerStrelClass(PluginContext &ctx)
     };
     cls.propGet = [](const Value &self, keel::StringRef name, Value &out, CallContext &c) -> bool {
         keel::unused(c);
-        if (!self.isObject() || !self.objectStateConst()) return false;
-        const auto &props = self.objectStateConst()->props;
+        if (!self.isObject() || !objects::stateConst(self)) return false;
+        const auto &props = objects::stateConst(self)->props;
         const auto it = props.find(name);
         if (it == props.end()) return false;
         out = (*it).value;

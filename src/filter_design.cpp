@@ -232,9 +232,9 @@ Value gabor(keel::ArrayRef<Value> opts, keel::Allocator *mr)
     });
 
     if (states.size() == 1u) {
-        return Value::object("gabor", keel::move(states[0]), /*isHandle=*/false, objAlloc);
+        return objects::create("gabor", keel::move(states[0]), /*isHandle=*/false, objAlloc);
     }
-    return Value::objectArray("gabor", Dims(1u, total), keel::move(states), /*isHandle=*/false, objAlloc);
+    return objects::createArray("gabor", Dims(1u, total), keel::move(states), /*isHandle=*/false, objAlloc);
 }
 
 namespace detail {
@@ -255,8 +255,8 @@ void registerGaborClass(PluginContext &ctx)
         return gabor(args, a);
     };
     cls.propGet = [](const Value &self, keel::StringRef name, Value &out, CallContext &c) -> bool {
-        if (!self.isObject() || !self.objectStateConst()) return false;
-        const auto &props = self.objectStateConst()->props;
+        if (!self.isObject() || !objects::stateConst(self)) return false;
+        const auto &props = objects::stateConst(self)->props;
         const auto it = props.find(name);
         if (it != props.end()) {
             out = (*it).value;

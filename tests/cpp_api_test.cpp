@@ -10,6 +10,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/object.hpp>
 
 using namespace numkit;
 
@@ -166,7 +167,7 @@ TEST(ImageCppApiTest, MorphologyRegionSegmentationAndPluginInstall)
     auto *mr = keel::default_allocator();
     Value se = image::strel(Value::fromString("square", mr), Value::scalar(3.0, mr), Value(), Value(), mr);
     EXPECT_TRUE(se.isObject());
-    EXPECT_EQ(se.objectClassNameRef(), "strel");
+    EXPECT_EQ(objects::classNameRef(se), "strel");
 
     Value bw = Value::matrix(5u, 5u, ValueType::LOGICAL, mr);
     bw.logicalDataMut()[2 + 2u * 5u] = 1u;

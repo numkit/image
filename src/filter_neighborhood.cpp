@@ -21,6 +21,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/transform.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/object.hpp>
 #include <stem/image.h>
 #include "image_internal.hpp"
 
@@ -553,11 +554,11 @@ void imgaborfilt(const Value &A, const Value &wavelengthOrBank,
     const ValueType outT = (A.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
-    if (wavelengthOrBank.isObject() && wavelengthOrBank.objectClassNameRef() == "gabor") {
+    if (wavelengthOrBank.isObject() && objects::classNameRef(wavelengthOrBank) == "gabor") {
         if (!opts.empty())
             throw Error("imgaborfilt: unexpected extra arguments with gabor filter bank",
                         0, 0, "imgaborfilt", "", "numkit:imgaborfilt:nargin");
-        const keel::usize K = wavelengthOrBank.objectCount();
+        const keel::usize K = objects::count(wavelengthOrBank);
         if (K == 0u)
             throw Error("imgaborfilt: gabor bank must not be empty",
                         0, 0, "imgaborfilt", "", "numkit:imgaborfilt:emptyBank");
@@ -569,7 +570,7 @@ void imgaborfilt(const Value &A, const Value &wavelengthOrBank,
         keel::Array<keel::usize> idxArr(K, 0u, scratch.allocator());
         keel::iota(idxArr, keel::usize{0});
         keel::for_each(idxArr, [&](keel::usize k) {
-            const ObjectState *st = wavelengthOrBank.objectStateAt(k);
+            const ObjectState *st = objects::stateAt(wavelengthOrBank, k);
             if (!st) throw Error("imgaborfilt: invalid gabor object", 0, 0, "imgaborfilt", "", "numkit:imgaborfilt:badObj");
             const auto findScalar = [&](keel::StringRef key) -> keel::f64 {
                 const auto it = st->props.find(key);
