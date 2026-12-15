@@ -25,6 +25,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::image {
 
@@ -64,7 +65,7 @@ CCInfo parse_cc(const Value &CC, const char *fn)
     if (!CC.isStruct() || CC.numel() != 1)
         throw Error(keel::format("{}: CC must be a 1×1 struct from bwconncomp", fn),
                     0, 0, fn, "", keel::format("numkit:{}:notStruct", fn));
-    const auto &el = CC.structArrayElem(0);
+    const auto &el = structs::arrayElem(CC, 0);
     auto need = [&](const char *name) -> const Value & {
         const Value *v = el.get(name);
         if (!v)
@@ -211,13 +212,13 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto fg = BW.viewLogicalBytes(scratch);
 
-    auto cc = Value::structArray(1, 1, mr);
-    cc.setField(0u, "Connectivity", Value::scalar(keel::as<keel::f64>(conn), mr));
+    auto cc = structs::createArray(1, 1, mr);
+    structs::setField(cc, 0u, "Connectivity", Value::scalar(keel::as<keel::f64>(conn), mr));
     Value sz = Value::matrix(1u, is3d ? 3u : 2u, ValueType::DOUBLE, mr);
     sz.doubleDataMut()[0] = keel::as<keel::f64>(H);
     sz.doubleDataMut()[1] = keel::as<keel::f64>(W);
     if (is3d) sz.doubleDataMut()[2] = keel::as<keel::f64>(D);
-    cc.setField(0u, "ImageSize", keel::move(sz));
+    structs::setField(cc, 0u, "ImageSize", keel::move(sz));
 
     if (is3d) {
         keel::Array<keel::i32> labels(N, 0, scratch.allocator());
@@ -228,7 +229,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
                 keel::MutVolRef<keel::i32>(labels.as_mut_ref(), H, W, D), scratch.allocator());
             K = r.value_or(0);
         }
-        cc.setField(0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
+        structs::setField(cc, 0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
         const keel::usize ku = keel::as<keel::usize>(K);
         Value pixList = cells::create(1u, ku, mr);
         if (ku > 0u) {
@@ -244,7 +245,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
             });
             stem::image::scatter_labels_linear_1based(labels.as_ref(), ku, ptrs.as_mut_ref());
         }
-        cc.setField(0u, "PixelIdxList", keel::move(pixList));
+        structs::setField(cc, 0u, "PixelIdxList", keel::move(pixList));
         return cc;
     }
 
@@ -255,7 +256,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         if (r.is_ok()) rres = keel::move(*r);
     }
     const keel::i32 K = rres.num_labels;
-    cc.setField(0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
+    structs::setField(cc, 0u, "NumObjects", Value::scalar(keel::as<keel::f64>(K), mr));
 
     const keel::usize ku = keel::as<keel::usize>(K);
     Value pixList = cells::create(1, ku, mr);
@@ -272,7 +273,7 @@ Value bwconncomp(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         });
         stem::image::bw_runs_scatter_linear_1based(rres.runs.as_ref(), H, ptrs.as_mut_ref());
     }
-    cc.setField(0u, "PixelIdxList", keel::move(pixList));
+    structs::setField(cc, 0u, "PixelIdxList", keel::move(pixList));
     return cc;
 }
 
@@ -443,7 +444,7 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
     bool fromCC = false;
     if (BW_or_L_in.isStruct()) {
         const CCInfo info = parse_cc(BW_or_L_in, "regionprops");
-        if (info.K == 0u) return Value::structArray(0, 1, mr);
+        if (info.K == 0u) return structs::createArray(0, 1, mr);
         BW_or_L = labelmatrixCore(BW_or_L_in, scratch.allocator());
         fromCC = true;
     }
@@ -486,7 +487,7 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
     const bool needPixels = wPixIdx || wPixList || needIntensity;
 
     if (N == 0) {
-        return Value::structArray(0, 1, mr);
+        return structs::createArray(0, 1, mr);
     }
 
     stem::image::RegionPropFlags flags = stem::image::RegionPropFlags::Basic;
@@ -505,7 +506,7 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
         auto props_res = stem::image::region_props_bw_2d(
             keel::MatRef<keel::u8>(fg, H, W), 8, flags, mr);
         if (!props_res.is_ok()) {
-            return Value::structArray(0, 1, mr);
+            return structs::createArray(0, 1, mr);
         }
         props = keel::move(*props_res);
     } else if (!looksLabelled) {
@@ -513,7 +514,7 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
         auto rres = stem::image::region_props_bw_runs_2d(
             keel::MatRef<keel::u8>(fg, H, W), 8, flags, mr);
         if (!rres.is_ok()) {
-            return Value::structArray(0, 1, mr);
+            return structs::createArray(0, 1, mr);
         }
         props = keel::move(rres->props);
         runs = keel::move(rres->runs);
@@ -521,18 +522,18 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
         L.resize(N);
         const keel::i32 K_lab = stem::image::extract_rounded_labels(BW_or_L.viewDouble(scratch), L.as_mut_ref());
         if (K_lab <= 0) {
-            return Value::structArray(0, 1, mr);
+            return structs::createArray(0, 1, mr);
         }
         auto props_res = stem::image::region_props_2d(
             keel::MatRef<keel::i32>(L.as_ref(), H, W), K_lab, flags, mr);
         if (!props_res.is_ok()) {
-            return Value::structArray(keel::as<keel::usize>(K_lab), 1, mr);
+            return structs::createArray(keel::as<keel::usize>(K_lab), 1, mr);
         }
         props = keel::move(*props_res);
     }
 
     const keel::usize K = props.size();
-    Value sa = Value::structArray(K, 1, mr);
+    Value sa = structs::createArray(K, 1, mr);
     if (K == 0) return sa;
 
     keel::Allocator *a = mr ? mr : keel::default_allocator();
@@ -602,12 +603,12 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
         const auto &p = props[idx];
         const keel::usize P = keel::as<keel::usize>(p.area);
         if (wArea)
-            sa.setField(idx, "Area", Value::scalar(keel::as<keel::f64>(p.area), mr));
+            structs::setField(sa, idx, "Area", Value::scalar(keel::as<keel::f64>(p.area), mr));
         if (wCent) {
             Value cn = Value::matrix(1, 2, ValueType::DOUBLE, mr);
             cn.doubleDataMut()[0] = (p.area > 0) ? (p.centroid_x + 1.0) : 0.0;
             cn.doubleDataMut()[1] = (p.area > 0) ? (p.centroid_y + 1.0) : 0.0;
-            sa.setField(idx, "Centroid", keel::move(cn));
+            structs::setField(sa, idx, "Centroid", keel::move(cn));
         }
         if (wBbox) {
             Value bb = Value::matrix(1, 4, ValueType::DOUBLE, mr);
@@ -615,42 +616,42 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
             bb.doubleDataMut()[1] = keel::as<keel::f64>(p.min_row) + 0.5;
             bb.doubleDataMut()[2] = keel::as<keel::f64>(p.max_col - p.min_col + 1);
             bb.doubleDataMut()[3] = keel::as<keel::f64>(p.max_row - p.min_row + 1);
-            sa.setField(idx, "BoundingBox", keel::move(bb));
+            structs::setField(sa, idx, "BoundingBox", keel::move(bb));
         }
-        if (wMajor)      sa.setField(idx, "MajorAxisLength", Value::scalar(p.major_axis_length, mr));
-        if (wMinor)      sa.setField(idx, "MinorAxisLength", Value::scalar(p.minor_axis_length, mr));
-        if (wEcc)        sa.setField(idx, "Eccentricity", Value::scalar(p.eccentricity, mr));
-        if (wOrient)     sa.setField(idx, "Orientation", Value::scalar(p.orientation_deg, mr));
-        if (wFilledArea) sa.setField(idx, "FilledArea", Value::scalar(keel::as<keel::f64>(p.filled_area), mr));
-        if (wEuler)      sa.setField(idx, "EulerNumber", Value::scalar(p.euler_number, mr));
-        if (wEquivD)     sa.setField(idx, "EquivDiameter", Value::scalar(p.equiv_diameter, mr));
-        if (wExtent)     sa.setField(idx, "Extent", Value::scalar(p.extent, mr));
-        if (wPerim)      sa.setField(idx, "Perimeter", Value::scalar(p.perimeter, mr));
+        if (wMajor)      structs::setField(sa, idx, "MajorAxisLength", Value::scalar(p.major_axis_length, mr));
+        if (wMinor)      structs::setField(sa, idx, "MinorAxisLength", Value::scalar(p.minor_axis_length, mr));
+        if (wEcc)        structs::setField(sa, idx, "Eccentricity", Value::scalar(p.eccentricity, mr));
+        if (wOrient)     structs::setField(sa, idx, "Orientation", Value::scalar(p.orientation_deg, mr));
+        if (wFilledArea) structs::setField(sa, idx, "FilledArea", Value::scalar(keel::as<keel::f64>(p.filled_area), mr));
+        if (wEuler)      structs::setField(sa, idx, "EulerNumber", Value::scalar(p.euler_number, mr));
+        if (wEquivD)     structs::setField(sa, idx, "EquivDiameter", Value::scalar(p.equiv_diameter, mr));
+        if (wExtent)     structs::setField(sa, idx, "Extent", Value::scalar(p.extent, mr));
+        if (wPerim)      structs::setField(sa, idx, "Perimeter", Value::scalar(p.perimeter, mr));
 
         if (needPixels) {
-            if (wPixIdx)  sa.setField(idx, "PixelIdxList", keel::move(pixIdxVals[idx]));
-            if (wPixList) sa.setField(idx, "PixelList", keel::move(pixListVals[idx]));
+            if (wPixIdx)  structs::setField(sa, idx, "PixelIdxList", keel::move(pixIdxVals[idx]));
+            if (wPixList) structs::setField(sa, idx, "PixelList", keel::move(pixListVals[idx]));
             if (needIntensity) {
                 const auto &acc = iStats[idx];
                 if (wWCent) {
                     Value wc = Value::matrix(1, 2, ValueType::DOUBLE, mr);
                     wc.doubleDataMut()[0] = (acc.sum_i != 0.0) ? acc.sum_ix / acc.sum_i : 0.0;
                     wc.doubleDataMut()[1] = (acc.sum_i != 0.0) ? acc.sum_iy / acc.sum_i : 0.0;
-                    sa.setField(idx, "WeightedCentroid", keel::move(wc));
+                    structs::setField(sa, idx, "WeightedCentroid", keel::move(wc));
                 }
-                if (wMeanI) sa.setField(idx, "MeanIntensity",
+                if (wMeanI) structs::setField(sa, idx, "MeanIntensity",
                                         Value::scalar(P ? acc.sum_i / keel::as<keel::f64>(P) : 0.0, mr));
-                if (wMinI)  sa.setField(idx, "MinIntensity",
+                if (wMinI)  structs::setField(sa, idx, "MinIntensity",
                     (intensity.type() == ValueType::DOUBLE)
                         ? Value::scalar(acc.min_i, mr)
                         : detail::fromDoubleBufferWideClass(
                               Dims(1, 1), keel::ArrayRef<keel::f64>(&acc.min_i, 1u), intensity.type(), mr));
-                if (wMaxI)  sa.setField(idx, "MaxIntensity",
+                if (wMaxI)  structs::setField(sa, idx, "MaxIntensity",
                     (intensity.type() == ValueType::DOUBLE)
                         ? Value::scalar(acc.max_i, mr)
                         : detail::fromDoubleBufferWideClass(
                               Dims(1, 1), keel::ArrayRef<keel::f64>(&acc.max_i, 1u), intensity.type(), mr));
-                if (wPixVal) sa.setField(idx, "PixelValues",
+                if (wPixVal) structs::setField(sa, idx, "PixelValues",
                     (intensity.type() == ValueType::DOUBLE)
                         ? keel::move(pixValVals[idx])
                         : detail::fromDoubleBufferWideClass(
@@ -757,16 +758,16 @@ Value fchcodeCore(const Value &bound, keel::Allocator *mr)
                                           ? keel::move(*cc_res)
                                           : stem::image::ChainCodeResult(mr);
 
-    Value out = Value::structure(mr);
+    Value out = structs::create(mr);
     Value xy0 = Value::matrix(1, 2, ValueType::DOUBLE, mr);
     if (K >= 1) {
         xy0.doubleDataMut()[0] = rs[0];
         xy0.doubleDataMut()[1] = cs[0];
     }
-    out.field("x0y0") = keel::move(xy0);
+    structs::fieldMut(out, "x0y0") = keel::move(xy0);
 
-    out.field("fcc") = fromRow(cc.fcc.as_ref(), mr);
-    out.field("diff") = fromRow(cc.diff.as_ref(), mr);
+    structs::fieldMut(out, "fcc") = fromRow(cc.fcc.as_ref(), mr);
+    structs::fieldMut(out, "diff") = fromRow(cc.diff.as_ref(), mr);
     return out;
 }
 

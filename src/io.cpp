@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 #include "io_detail.hpp"
 #include "bmp_codec.hpp"
@@ -184,16 +185,16 @@ Value imfinfoFromBytes(keel::StringRef bytes, keel::StringRef filename,
                     0, 0, "imfinfo", "", "numkit:imfinfo:read");
     }
 
-    Value s = Value::structure(mr);
-    s.field("Filename")         = Value::fromString(filename, mr);
-    s.field("Format")           = Value::fromString(fmt, mr);
-    s.field("Width")            = Value::scalar(keel::f64(W), mr);
-    s.field("Height")           = Value::scalar(keel::f64(H), mr);
-    s.field("NumberOfChannels") = Value::scalar(keel::f64(channels), mr);
-    s.field("NumberOfSamples")  = Value::scalar(keel::f64(channels), mr);
-    s.field("BitDepth")         = Value::scalar(keel::f64(bits * channels), mr);
-    s.field("ColorType")        = Value::fromString(colorTypeFromChannels(channels), mr);
-    s.field("FileSize")         = Value::scalar(keel::f64(bytes.size()), mr);
+    Value s = structs::create(mr);
+    structs::fieldMut(s, "Filename")         = Value::fromString(filename, mr);
+    structs::fieldMut(s, "Format")           = Value::fromString(fmt, mr);
+    structs::fieldMut(s, "Width")            = Value::scalar(keel::f64(W), mr);
+    structs::fieldMut(s, "Height")           = Value::scalar(keel::f64(H), mr);
+    structs::fieldMut(s, "NumberOfChannels") = Value::scalar(keel::f64(channels), mr);
+    structs::fieldMut(s, "NumberOfSamples")  = Value::scalar(keel::f64(channels), mr);
+    structs::fieldMut(s, "BitDepth")         = Value::scalar(keel::f64(bits * channels), mr);
+    structs::fieldMut(s, "ColorType")        = Value::fromString(colorTypeFromChannels(channels), mr);
+    structs::fieldMut(s, "FileSize")         = Value::scalar(keel::f64(bytes.size()), mr);
     return s;
 }
 

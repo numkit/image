@@ -7,6 +7,7 @@
 #include <numkit/bundle/standard_engine.hpp>
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 #include <keel/fs.h>
 #include <random>
@@ -45,12 +46,12 @@ TEST_F(ImageE2EIoTest, PngGrayscaleAndRgbWorkflow) {
     EXPECT_EQ(readGray.type(), ValueType::UINT8);
 
     Value infoGray = eval("info_gray;");
-    EXPECT_EQ(infoGray.field("Format").toString(), "png");
-    EXPECT_EQ(infoGray.field("Width").toScalar(), 3.0);
-    EXPECT_EQ(infoGray.field("Height").toScalar(), 2.0);
-    EXPECT_EQ(infoGray.field("NumberOfChannels").toScalar(), 1.0);
-    EXPECT_EQ(infoGray.field("NumberOfSamples").toScalar(), 1.0);
-    EXPECT_EQ(infoGray.field("ColorType").toString(), "grayscale");
+    EXPECT_EQ(structs::field(infoGray, "Format").toString(), "png");
+    EXPECT_EQ(structs::field(infoGray, "Width").toScalar(), 3.0);
+    EXPECT_EQ(structs::field(infoGray, "Height").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoGray, "NumberOfChannels").toScalar(), 1.0);
+    EXPECT_EQ(structs::field(infoGray, "NumberOfSamples").toScalar(), 1.0);
+    EXPECT_EQ(structs::field(infoGray, "ColorType").toString(), "grayscale");
 
     // RGB 3D
     eval(R"(
@@ -66,9 +67,9 @@ TEST_F(ImageE2EIoTest, PngGrayscaleAndRgbWorkflow) {
     EXPECT_EQ(readRgb.dims().pages(), 3u);
 
     Value infoRgb = eval("info_rgb;");
-    EXPECT_EQ(infoRgb.field("NumberOfChannels").toScalar(), 3.0);
-    EXPECT_EQ(infoRgb.field("NumberOfSamples").toScalar(), 3.0);
-    EXPECT_EQ(infoRgb.field("ColorType").toString(), "truecolor");
+    EXPECT_EQ(structs::field(infoRgb, "NumberOfChannels").toScalar(), 3.0);
+    EXPECT_EQ(structs::field(infoRgb, "NumberOfSamples").toScalar(), 3.0);
+    EXPECT_EQ(structs::field(infoRgb, "ColorType").toString(), "truecolor");
 }
 
 TEST_F(ImageE2EIoTest, JpegWorkflow) {
@@ -85,9 +86,9 @@ TEST_F(ImageE2EIoTest, JpegWorkflow) {
     EXPECT_EQ(readJpg.dims().pages(), 3u);
 
     Value infoJpg = eval("info_jpg;");
-    EXPECT_EQ(infoJpg.field("Format").toString(), "jpg");
-    EXPECT_EQ(infoJpg.field("Width").toScalar(), 2.0);
-    EXPECT_EQ(infoJpg.field("Height").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoJpg, "Format").toString(), "jpg");
+    EXPECT_EQ(structs::field(infoJpg, "Width").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoJpg, "Height").toScalar(), 2.0);
 }
 
 TEST_F(ImageE2EIoTest, BmpWorkflow) {
@@ -103,9 +104,9 @@ TEST_F(ImageE2EIoTest, BmpWorkflow) {
     EXPECT_EQ(readBmp.dims().cols(), 5u);
 
     Value infoBmp = eval("info_bmp;");
-    EXPECT_EQ(infoBmp.field("Format").toString(), "bmp");
-    EXPECT_EQ(infoBmp.field("Width").toScalar(), 5.0);
-    EXPECT_EQ(infoBmp.field("Height").toScalar(), 3.0);
+    EXPECT_EQ(structs::field(infoBmp, "Format").toString(), "bmp");
+    EXPECT_EQ(structs::field(infoBmp, "Width").toScalar(), 5.0);
+    EXPECT_EQ(structs::field(infoBmp, "Height").toScalar(), 3.0);
 }
 
 TEST_F(ImageE2EIoTest, TgaWorkflow) {
@@ -121,9 +122,9 @@ TEST_F(ImageE2EIoTest, TgaWorkflow) {
     EXPECT_EQ(readTga.dims().cols(), 2u);
 
     Value infoTga = eval("info_tga;");
-    EXPECT_EQ(infoTga.field("Format").toString(), "tga");
-    EXPECT_EQ(infoTga.field("Width").toScalar(), 2.0);
-    EXPECT_EQ(infoTga.field("Height").toScalar(), 3.0);
+    EXPECT_EQ(structs::field(infoTga, "Format").toString(), "tga");
+    EXPECT_EQ(structs::field(infoTga, "Width").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoTga, "Height").toScalar(), 3.0);
 }
 
 TEST_F(ImageE2EIoTest, PnmPpmPgmWorkflow) {
@@ -139,7 +140,7 @@ TEST_F(ImageE2EIoTest, PnmPpmPgmWorkflow) {
     EXPECT_EQ(readPgm.dims().cols(), 2u);
 
     Value infoPgm = eval("info_pgm;");
-    EXPECT_EQ(infoPgm.field("Format").toString(), "pnm");
-    EXPECT_EQ(infoPgm.field("Width").toScalar(), 2.0);
-    EXPECT_EQ(infoPgm.field("Height").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoPgm, "Format").toString(), "pnm");
+    EXPECT_EQ(structs::field(infoPgm, "Width").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoPgm, "Height").toScalar(), 2.0);
 }

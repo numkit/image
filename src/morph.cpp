@@ -22,6 +22,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 #include <stem/image.h>
 
 namespace numkit::image {
@@ -117,7 +118,7 @@ void unpackSEList(const Value &SE, keel::StringRef fn, keel::Array<SEColMajor> &
     }
 
     if (SE.isStruct() && SE.numel() >= 1u) {
-        const auto &fields = SE.structArrayElem(0u);
+        const auto &fields = structs::arrayElem(SE, 0u);
         const Value *v = fields.get("Neighborhood");
         if (!v)
             throw Error(keel::format("{}: struct structuring element missing Neighborhood", fn),

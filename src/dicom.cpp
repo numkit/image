@@ -24,6 +24,7 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/transform.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 #include <stem/image.h>
 
 #include "keel/dicom.h"
@@ -162,11 +163,11 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
 
     switch (elem.vr) {
         case Vr::Sq: {
-            Value sq = Value::structure(mr);
+            Value sq = structs::create(mr);
             keel::usize itemIdx = 0u;
             keel::for_each(elem.items(), [&](const keel::dicom::Dataset &sub) {
                 const keel::String itemName = keel::format("Item_{}", ++itemIdx);
-                sq.field(itemName) = datasetToStruct(sub, mr);
+                structs::fieldMut(sq, itemName) = datasetToStruct(sub, mr);
             });
             return sq;
         }
@@ -267,17 +268,17 @@ void populateStructFromDataset(Value &st, const keel::dicom::Dataset &ds, keel::
         }
         const keel::dicom::TagDictEntry *dict = keel::dicom::lookup_tag(el.tag);
         if (dict && !dict->keyword.empty()) {
-            st.field(dict->keyword) = elementToValue(el, mr);
+            structs::fieldMut(st, dict->keyword) = elementToValue(el, mr);
         } else {
             const keel::String privName = stem::image::dicom_format_private_tag(el.tag.group, el.tag.element, mr);
-            st.field(privName) = elementToValue(el, mr);
+            structs::fieldMut(st, privName) = elementToValue(el, mr);
         }
     });
 }
 
 Value datasetToStruct(const keel::dicom::Dataset &ds, keel::Allocator *mr)
 {
-    Value st = Value::structure(mr);
+    Value st = structs::create(mr);
     populateStructFromDataset(st, ds, mr);
     return st;
 }
@@ -459,8 +460,8 @@ void applyMetadataStructToOptions(const Value &metadata,
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto strField = [&](keel::StringRef key) -> keel::String {
-        if (metadata.hasField(key)) {
-            const Value &v = metadata.field(key);
+        if (structs::hasField(metadata, key)) {
+            const Value &v = structs::field(metadata, key);
             if (v.isText()) return v.toString(mr);
         }
         return keel::String(mr);
@@ -475,16 +476,16 @@ void applyMetadataStructToOptions(const Value &metadata,
     if (merged.studyDescription.empty()) merged.studyDescription = strField("StudyDescription");
     if (merged.seriesDescription.empty()) merged.seriesDescription = strField("SeriesDescription");
 
-    if (merged.bitsStored == 0u && metadata.hasField("BitsStored")) {
-        const Value &v = metadata.field("BitsStored");
+    if (merged.bitsStored == 0u && structs::hasField(metadata, "BitsStored")) {
+        const Value &v = structs::field(metadata, "BitsStored");
         if (v.isNumeric() && v.numel() == 1u) {
             const keel::f64 bs = v.toScalar();
             if (bs >= 1.0 && bs <= 32.0) merged.bitsStored = keel::as<keel::u16>(bs);
         }
     }
 
-    if (merged.pixelSpacingRow <= 0.0 && metadata.hasField("PixelSpacing")) {
-        const Value &v = metadata.field("PixelSpacing");
+    if (merged.pixelSpacingRow <= 0.0 && structs::hasField(metadata, "PixelSpacing")) {
+        const Value &v = structs::field(metadata, "PixelSpacing");
         if (v.isNumeric() && v.numel() >= 2u) {
             const auto ps = v.viewDouble(scratch);
             merged.pixelSpacingRow = ps[0];
@@ -492,38 +493,38 @@ void applyMetadataStructToOptions(const Value &metadata,
         }
     }
 
-    if (!merged.hasRescale && (metadata.hasField("RescaleSlope") || metadata.hasField("RescaleIntercept"))) {
+    if (!merged.hasRescale && (structs::hasField(metadata, "RescaleSlope") || structs::hasField(metadata, "RescaleIntercept"))) {
         merged.hasRescale = true;
-        if (metadata.hasField("RescaleSlope") && metadata.field("RescaleSlope").isNumeric() &&
-            metadata.field("RescaleSlope").numel() >= 1u) {
-            merged.rescaleSlope = metadata.field("RescaleSlope").viewDouble(scratch)[0];
+        if (structs::hasField(metadata, "RescaleSlope") && structs::field(metadata, "RescaleSlope").isNumeric() &&
+            structs::field(metadata, "RescaleSlope").numel() >= 1u) {
+            merged.rescaleSlope = structs::field(metadata, "RescaleSlope").viewDouble(scratch)[0];
         }
-        if (metadata.hasField("RescaleIntercept") && metadata.field("RescaleIntercept").isNumeric() &&
-            metadata.field("RescaleIntercept").numel() >= 1u) {
-            merged.rescaleIntercept = metadata.field("RescaleIntercept").viewDouble(scratch)[0];
+        if (structs::hasField(metadata, "RescaleIntercept") && structs::field(metadata, "RescaleIntercept").isNumeric() &&
+            structs::field(metadata, "RescaleIntercept").numel() >= 1u) {
+            merged.rescaleIntercept = structs::field(metadata, "RescaleIntercept").viewDouble(scratch)[0];
         }
     }
 
-    if (!merged.hasWindow && (metadata.hasField("WindowCenter") || metadata.hasField("WindowWidth"))) {
+    if (!merged.hasWindow && (structs::hasField(metadata, "WindowCenter") || structs::hasField(metadata, "WindowWidth"))) {
         merged.hasWindow = true;
-        if (metadata.hasField("WindowCenter") && metadata.field("WindowCenter").isNumeric() &&
-            metadata.field("WindowCenter").numel() >= 1u) {
-            merged.windowCenter = metadata.field("WindowCenter").viewDouble(scratch)[0];
+        if (structs::hasField(metadata, "WindowCenter") && structs::field(metadata, "WindowCenter").isNumeric() &&
+            structs::field(metadata, "WindowCenter").numel() >= 1u) {
+            merged.windowCenter = structs::field(metadata, "WindowCenter").viewDouble(scratch)[0];
         }
-        if (metadata.hasField("WindowWidth") && metadata.field("WindowWidth").isNumeric() &&
-            metadata.field("WindowWidth").numel() >= 1u) {
-            merged.windowWidth = metadata.field("WindowWidth").viewDouble(scratch)[0];
+        if (structs::hasField(metadata, "WindowWidth") && structs::field(metadata, "WindowWidth").isNumeric() &&
+            structs::field(metadata, "WindowWidth").numel() >= 1u) {
+            merged.windowWidth = structs::field(metadata, "WindowWidth").viewDouble(scratch)[0];
         }
     }
 
     if (params.writePrivate) {
-        const keel::Array<keel::String> names = metadata.fieldNamesInOrder(mr);
+        const keel::Array<keel::String> names = structs::fieldNamesInOrder(metadata, mr);
         keel::for_each(names, [&](const keel::String &name) {
             const keel::StringRef fn = name.as_ref();
             keel::u16 grp = 0u;
             keel::u16 elm = 0u;
             if (!stem::image::dicom_parse_private_tag(fn, grp, elm)) return;
-            const Value &v = metadata.field(fn);
+            const Value &v = structs::field(metadata, fn);
             keel::dicom::DataElement de(mr);
             de.tag = keel::dicom::Tag{grp, elm};
             if (v.isText()) {
@@ -616,12 +617,12 @@ Value dicominfoFromBytes(keel::ByteRef bytes,
     }
     const keel::dicom::Document &doc = docRes.value();
 
-    Value info = Value::structure(mr);
-    info.field("Filename") = Value::fromString(filename, mr);
-    info.field("FileModDate") = Value::fromString("", mr);
-    info.field("FileSize") = Value::scalar(keel::as<keel::f64>(doc.file_size), mr);
-    info.field("Format") = Value::fromString("DICOM", mr);
-    info.field("FormatVersion") = Value::scalar(3.0, mr);
+    Value info = structs::create(mr);
+    structs::fieldMut(info, "Filename") = Value::fromString(filename, mr);
+    structs::fieldMut(info, "FileModDate") = Value::fromString("", mr);
+    structs::fieldMut(info, "FileSize") = Value::scalar(keel::as<keel::f64>(doc.file_size), mr);
+    structs::fieldMut(info, "Format") = Value::fromString("DICOM", mr);
+    structs::fieldMut(info, "FormatVersion") = Value::scalar(3.0, mr);
 
     const auto colsOpt = doc.dataset.get_u32(keel::dicom::Tag{0x0028u, 0x0011u});
     const auto rowsOpt = doc.dataset.get_u32(keel::dicom::Tag{0x0028u, 0x0010u});
@@ -630,14 +631,14 @@ Value dicominfoFromBytes(keel::ByteRef bytes,
     const auto sppOpt = doc.dataset.get_u32(keel::dicom::Tag{0x0028u, 0x0002u});
     const auto photoOpt = doc.dataset.get_string(keel::dicom::Tag{0x0028u, 0x0004u}, mr);
 
-    info.field("Width") = colsOpt ? makeU16Scalar(keel::as<keel::u16>(*colsOpt), mr) : Value::Empty;
-    info.field("Height") = rowsOpt ? makeU16Scalar(keel::as<keel::u16>(*rowsOpt), mr) : Value::Empty;
+    structs::fieldMut(info, "Width") = colsOpt ? makeU16Scalar(keel::as<keel::u16>(*colsOpt), mr) : Value::Empty;
+    structs::fieldMut(info, "Height") = rowsOpt ? makeU16Scalar(keel::as<keel::u16>(*rowsOpt), mr) : Value::Empty;
     if (bitsStoredOpt) {
-        info.field("BitDepth") = makeU16Scalar(keel::as<keel::u16>(*bitsStoredOpt), mr);
+        structs::fieldMut(info, "BitDepth") = makeU16Scalar(keel::as<keel::u16>(*bitsStoredOpt), mr);
     } else if (bitsAllocOpt) {
-        info.field("BitDepth") = makeU16Scalar(keel::as<keel::u16>(*bitsAllocOpt), mr);
+        structs::fieldMut(info, "BitDepth") = makeU16Scalar(keel::as<keel::u16>(*bitsAllocOpt), mr);
     } else {
-        info.field("BitDepth") = Value::Empty;
+        structs::fieldMut(info, "BitDepth") = Value::Empty;
     }
 
     keel::StringRef colorType = "";
@@ -653,7 +654,7 @@ Value dicominfoFromBytes(keel::ByteRef bytes,
         if (*sppOpt == 1u) colorType = "grayscale";
         else if (*sppOpt >= 3u) colorType = "truecolor";
     }
-    info.field("ColorType") = Value::fromString(colorType, mr);
+    structs::fieldMut(info, "ColorType") = Value::fromString(colorType, mr);
 
     populateStructFromDataset(info, doc.meta, mr);
     populateStructFromDataset(info, doc.dataset, mr);
@@ -829,11 +830,11 @@ void dicomread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext 
 {
     keel::String path(mr);
     if (filename.isStruct()) {
-        if (filename.numel() != 1u || !filename.hasField("Filename")) {
+        if (filename.numel() != 1u || !structs::hasField(filename, "Filename")) {
             throw Error("dicomread: info struct must be a 1x1 struct with a 'Filename' field",
                         0, 0, "dicomread", "", "numkit:dicomread:invalidInfoStruct");
         }
-        path = requireFilenameArg(filename.field("Filename"), "dicomread", mr);
+        path = requireFilenameArg(structs::field(filename, "Filename"), "dicomread", mr);
     } else {
         path = requireFilenameArg(filename, "dicomread", mr);
     }

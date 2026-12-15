@@ -15,6 +15,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 #include "texture_detail.hpp"
 
 namespace numkit::image {
@@ -118,7 +119,7 @@ Value graycopropsCompute(const Value &G, const Value &p1, const Value &p2, const
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto gRef = G.viewDouble(scratch);
 
-    Value out = Value::structure(mr);
+    Value out = structs::create(mr);
     Value vCon = Value::matrix(1u, P, ValueType::DOUBLE, mr);
     Value vCor = Value::matrix(1u, P, ValueType::DOUBLE, mr);
     Value vEne = Value::matrix(1u, P, ValueType::DOUBLE, mr);
@@ -139,10 +140,10 @@ Value graycopropsCompute(const Value &G, const Value &p1, const Value &p2, const
     });
 
     keel::for_each(reqOrder, [&](const keel::String &nm) {
-        if      (nm == "Contrast")    out.setField(0u, "Contrast", vCon);
-        else if (nm == "Correlation") out.setField(0u, "Correlation", vCor);
-        else if (nm == "Energy")      out.setField(0u, "Energy", vEne);
-        else if (nm == "Homogeneity") out.setField(0u, "Homogeneity", vHom);
+        if      (nm == "Contrast")    structs::setField(out, 0u, "Contrast", vCon);
+        else if (nm == "Correlation") structs::setField(out, 0u, "Correlation", vCor);
+        else if (nm == "Energy")      structs::setField(out, 0u, "Energy", vEne);
+        else if (nm == "Homogeneity") structs::setField(out, 0u, "Homogeneity", vHom);
     });
     return out;
 }

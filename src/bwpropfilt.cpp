@@ -20,6 +20,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::image {
 namespace {
@@ -48,7 +49,7 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
     if (!CC.isStruct() || CC.numel() != 1)
         throw Error(keel::format("{}: CC must be a 1×1 struct", fn),
                     0, 0, fn, "", keel::format("numkit:{}:notStruct", fn));
-    const auto &el = CC.structArrayElem(0);
+    const auto &el = structs::arrayElem(CC, 0);
     auto need = [&](const char *name) -> const Value & {
         const Value *v = el.get(name);
         if (!v)
@@ -180,9 +181,9 @@ Value bwpropfiltCore(const Value &BW, const Value &CC, const Value &marker,
         keep.as_mut_ref(), scratch.allocator());
 
     if (from_cc) {
-        Value out = Value::structArray(1, 1, mr);
-        auto &el = out.structArrayElem(0);
-        const auto &src = cc_use->structArrayElem(0);
+        Value out = structs::createArray(1, 1, mr);
+        auto &el = structs::arrayElemMut(out, 0);
+        const auto &src = structs::arrayElem(*cc_use, 0);
         if (const Value *v = src.get("Connectivity"))
             el.put(keel::String::from("Connectivity"), *v);
         if (const Value *v = src.get("ImageSize"))

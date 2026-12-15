@@ -25,6 +25,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::image {
 
@@ -589,8 +590,8 @@ Value houghlinesCore(const Value &BW, const Value &theta_deg, const Value &rho, 
                                                    : keel::Array<stem::image::HoughLine>(scratch.allocator());
 
     const keel::usize nL = segs.size();
-    if (nL == 0) return Value::structArray(1, 0, mr);
-    Value out = Value::structArray(1, nL, mr);
+    if (nL == 0) return structs::createArray(1, 0, mr);
+    Value out = structs::createArray(1, nL, mr);
     keel::usize i = 0u;
     keel::for_each(segs.as_ref(), [&](const stem::image::HoughLine &seg) {
         Value p1 = Value::matrix(1, 2, ValueType::DOUBLE, mr);
@@ -599,10 +600,10 @@ Value houghlinesCore(const Value &BW, const Value &theta_deg, const Value &rho, 
         Value p2 = Value::matrix(1, 2, ValueType::DOUBLE, mr);
         p2.doubleDataMut()[0] = seg.p2x + 1.0;
         p2.doubleDataMut()[1] = seg.p2y + 1.0;
-        out.setField(i, "point1", p1);
-        out.setField(i, "point2", p2);
-        out.setField(i, "theta", Value::scalar(seg.theta, mr));
-        out.setField(i, "rho",   Value::scalar(seg.rho,   mr));
+        structs::setField(out, i, "point1", p1);
+        structs::setField(out, i, "point2", p2);
+        structs::setField(out, i, "theta", Value::scalar(seg.theta, mr));
+        structs::setField(out, i, "rho",   Value::scalar(seg.rho,   mr));
         ++i;
     });
     return out;
