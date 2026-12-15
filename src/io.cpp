@@ -63,7 +63,7 @@ Value readGifViaKeel(const keel::u8 *data, keel::usize len,
     Value out = Value::matrix(H, W, ValueType::UINT8, mr);
     stem::image::transpose_row_to_col_u8(
         img.pixels.as_ref(), H, W,
-        keel::MutArrayRef<keel::u8>(out.uint8DataMut(), H * W));
+        keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), H * W));
     return out;
 }
 

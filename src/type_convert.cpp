@@ -19,6 +19,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 #include <keel/tuple.h>
 
 namespace numkit::image {
@@ -36,64 +37,64 @@ Value to_float_impl(const Value &x, ValueType target, keel::Allocator *mr) {
     const ValueType xt = x.type();
     if (!x.isComplex()) {
         if constexpr (keel::IsSame<Float, keel::f64>) {
-            keel::f64 *od = out.doubleDataMut();
+            keel::f64 *od = out.dataMut<keel::f64>();
             if (xt == ValueType::DOUBLE) {
-                keel::copy_n(x.doubleData(), n, od);
+                keel::copy_n(x.data<keel::f64>(), n, od);
                 return out;
             }
             if (xt == ValueType::SINGLE) {
-                keel::vmath::convert(x.singleData(), od, n);
+                keel::vmath::convert(x.data<keel::f32>(), od, n);
                 return out;
             }
             if (xt == ValueType::UINT8) {
-                keel::vmath::u8_to_unit_f64(x.uint8Data(), od, n);
+                keel::vmath::u8_to_unit_f64(x.data<keel::u8>(), od, n);
                 return out;
             }
             if (xt == ValueType::UINT16) {
-                keel::vmath::u16_to_unit_f64(x.uint16Data(), od, n);
+                keel::vmath::u16_to_unit_f64(x.data<keel::u16>(), od, n);
                 return out;
             }
             if (xt == ValueType::INT16) {
-                keel::vmath::i16_to_unit_f64(x.int16Data(), od, n);
+                keel::vmath::i16_to_unit_f64(x.data<keel::i16>(), od, n);
                 return out;
             }
             if (xt == ValueType::LOGICAL) {
-                keel::vmath::logical_to_float(x.logicalData(), od, n);
+                keel::vmath::logical_to_float(x.logicalSpan().data(), od, n);
                 return out;
             }
         } else {
-            keel::f32 *od = out.singleDataMut();
+            keel::f32 *od = out.dataMut<keel::f32>();
             if (xt == ValueType::DOUBLE) {
-                keel::vmath::convert(x.doubleData(), od, n);
+                keel::vmath::convert(x.data<keel::f64>(), od, n);
                 return out;
             }
             if (xt == ValueType::SINGLE) {
-                keel::copy_n(x.singleData(), n, od);
+                keel::copy_n(x.data<keel::f32>(), n, od);
                 return out;
             }
             if (xt == ValueType::UINT8) {
-                stem::image::u8_to_unit_f32(keel::ArrayRef<keel::u8>(x.uint8Data(), n),
+                stem::image::u8_to_unit_f32(keel::ArrayRef<keel::u8>(x.data<keel::u8>(), n),
                                             keel::MutArrayRef<keel::f32>(od, n));
                 return out;
             }
             if (xt == ValueType::UINT16) {
-                stem::image::u16_to_unit_f32(keel::ArrayRef<keel::u16>(x.uint16Data(), n),
+                stem::image::u16_to_unit_f32(keel::ArrayRef<keel::u16>(x.data<keel::u16>(), n),
                                              keel::MutArrayRef<keel::f32>(od, n));
                 return out;
             }
             if (xt == ValueType::INT16) {
-                stem::image::i16_to_unit_f32(keel::ArrayRef<keel::i16>(x.int16Data(), n),
+                stem::image::i16_to_unit_f32(keel::ArrayRef<keel::i16>(x.data<keel::i16>(), n),
                                              keel::MutArrayRef<keel::f32>(od, n));
                 return out;
             }
             if (xt == ValueType::LOGICAL) {
-                keel::vmath::logical_to_float(x.logicalData(), od, n);
+                keel::vmath::logical_to_float(x.logicalSpan().data(), od, n);
                 return out;
             }
         }
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return fromBuffer(x.dims(), x.viewDouble(scratch), target, mr);
+    return fromBuffer(x.dims(), coerce::viewDouble(x, scratch), target, mr);
 }
 
 // Saturating float->int and bit-replicated/rescaled int->int conversions.
@@ -106,47 +107,47 @@ Value to_int_impl(const Value &x, ValueType target, keel::Allocator *mr) {
     const ValueType xt = x.type();
     if (isFloatType(xt) || xt == ValueType::LOGICAL) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto xv = x.viewDouble(scratch);
+        const auto xv = coerce::viewDouble(x, scratch);
         if (target == ValueType::UINT8) {
-            stem::image::unit_f64_to_u8(xv, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), n));
+            stem::image::unit_f64_to_u8(xv, keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), n));
         } else if (target == ValueType::UINT16) {
-            stem::image::unit_f64_to_u16(xv, keel::MutArrayRef<keel::u16>(out.uint16DataMut(), n));
+            stem::image::unit_f64_to_u16(xv, keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), n));
         } else {
-            stem::image::unit_f64_to_i16(xv, keel::MutArrayRef<keel::i16>(out.int16DataMut(), n));
+            stem::image::unit_f64_to_i16(xv, keel::MutArrayRef<keel::i16>(out.dataMut<keel::i16>(), n));
         }
         return out;
     }
 
     if (xt == ValueType::UINT8) {
-        const keel::ArrayRef<keel::u8> src(x.uint8Data(), n);
+        const keel::ArrayRef<keel::u8> src(x.data<keel::u8>(), n);
         if (target == ValueType::UINT8) {
-            keel::copy_n(src.data(), n, out.uint8DataMut());
+            keel::copy_n(src.data(), n, out.dataMut<keel::u8>());
         } else if (target == ValueType::UINT16) {
-            stem::image::u8_to_u16_bitrep(src, keel::MutArrayRef<keel::u16>(out.uint16DataMut(), n));
+            stem::image::u8_to_u16_bitrep(src, keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), n));
         } else {
-            stem::image::u8_to_i16_bitrep(src, keel::MutArrayRef<keel::i16>(out.int16DataMut(), n));
+            stem::image::u8_to_i16_bitrep(src, keel::MutArrayRef<keel::i16>(out.dataMut<keel::i16>(), n));
         }
         return out;
     }
     if (xt == ValueType::UINT16) {
-        const keel::ArrayRef<keel::u16> src(x.uint16Data(), n);
+        const keel::ArrayRef<keel::u16> src(x.data<keel::u16>(), n);
         if (target == ValueType::UINT16) {
-            keel::copy_n(src.data(), n, out.uint16DataMut());
+            keel::copy_n(src.data(), n, out.dataMut<keel::u16>());
         } else if (target == ValueType::UINT8) {
-            stem::image::u16_to_u8_div257(src, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), n));
+            stem::image::u16_to_u8_div257(src, keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), n));
         } else {
-            stem::image::u16_to_i16_bias(src, keel::MutArrayRef<keel::i16>(out.int16DataMut(), n));
+            stem::image::u16_to_i16_bias(src, keel::MutArrayRef<keel::i16>(out.dataMut<keel::i16>(), n));
         }
         return out;
     }
     if (xt == ValueType::INT16) {
-        const keel::ArrayRef<keel::i16> src(x.int16Data(), n);
+        const keel::ArrayRef<keel::i16> src(x.data<keel::i16>(), n);
         if (target == ValueType::INT16) {
-            keel::copy_n(src.data(), n, out.int16DataMut());
+            keel::copy_n(src.data(), n, out.dataMut<keel::i16>());
         } else if (target == ValueType::UINT16) {
-            stem::image::i16_to_u16_bias(src, keel::MutArrayRef<keel::u16>(out.uint16DataMut(), n));
+            stem::image::i16_to_u16_bias(src, keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), n));
         } else {
-            stem::image::i16_to_u8_div257(src, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), n));
+            stem::image::i16_to_u8_div257(src, keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), n));
         }
         return out;
     }
@@ -196,9 +197,9 @@ Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel:
     }
     if (xt == target) return x;
     if (xt == ValueType::DOUBLE && target == ValueType::SINGLE)
-        return fromBuffer(x.dims(), x.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+        return fromBuffer(x.dims(), x.span<keel::f64>(), ValueType::SINGLE, mr);
     if (xt == ValueType::SINGLE && target == ValueType::DOUBLE)
-        return fromBuffer(x.dims(), x.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
+        return fromBuffer(x.dims(), x.span<keel::f32>(), ValueType::DOUBLE, mr);
 
     const keel::usize n = x.numel();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -206,17 +207,17 @@ Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel:
         Value out = allocLike(x, ValueType::DOUBLE, mr);
         if (n == 0u) return out;
         if (xt == ValueType::UINT8)
-            stem::image::indexed_u8_to_float(x.asArrayRef<keel::u8>(), out.asMutArrayRef<keel::f64>());
+            stem::image::indexed_u8_to_float(x.span<keel::u8>(), out.spanMut<keel::f64>());
         else
-            stem::image::indexed_u16_to_float(x.asArrayRef<keel::u16>(), out.asMutArrayRef<keel::f64>());
+            stem::image::indexed_u16_to_float(x.span<keel::u16>(), out.spanMut<keel::f64>());
         return out;
     }
     if (n == 0u) return allocLike(x, ValueType::SINGLE, mr);
     keel::Array<keel::f64> tmp(n, scratch.allocator());
     if (xt == ValueType::UINT8)
-        stem::image::indexed_u8_to_float(x.asArrayRef<keel::u8>(), tmp.as_mut_ref());
+        stem::image::indexed_u8_to_float(x.span<keel::u8>(), tmp.as_mut_ref());
     else
-        stem::image::indexed_u16_to_float(x.asArrayRef<keel::u16>(), tmp.as_mut_ref());
+        stem::image::indexed_u16_to_float(x.span<keel::u16>(), tmp.as_mut_ref());
     return fromBuffer(x.dims(), tmp.as_ref(), ValueType::SINGLE, mr);
 }
 
@@ -237,21 +238,21 @@ Value indexedToUintImpl(const Value &x, ValueType target, const char *fn, keel::
     if (n == 0u) return out;
 
     if (xt == ValueType::UINT8 && target == ValueType::UINT16) {
-        stem::image::indexed_u8_to_u16(x.asArrayRef<keel::u8>(), out.asMutArrayRef<keel::u16>());
+        stem::image::indexed_u8_to_u16(x.span<keel::u8>(), out.spanMut<keel::u16>());
         return out;
     }
     if (xt == ValueType::UINT16 && target == ValueType::UINT8) {
-        if (stem::image::indexed_u16_to_u8(x.asArrayRef<keel::u16>(), out.asMutArrayRef<keel::u8>()).is_err())
+        if (stem::image::indexed_u16_to_u8(x.span<keel::u16>(), out.spanMut<keel::u8>()).is_err())
             throw Error("im2uint8: indexed image values exceed 255", 0, 0, fn, "", "numkit:im2uint8:range");
         return out;
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto xv = x.viewDouble(scratch);
+    const auto xv = coerce::viewDouble(x, scratch);
     if (target == ValueType::UINT8) {
-        if (stem::image::indexed_float_to_u8(xv, out.asMutArrayRef<keel::u8>()).is_err())
+        if (stem::image::indexed_float_to_u8(xv, out.spanMut<keel::u8>()).is_err())
             throw Error("im2uint8: indexed image values must be in [1, 256]", 0, 0, fn, "", "numkit:im2uint8:range");
     } else {
-        if (stem::image::indexed_float_to_u16(xv, out.asMutArrayRef<keel::u16>()).is_err())
+        if (stem::image::indexed_float_to_u16(xv, out.spanMut<keel::u16>()).is_err())
             throw Error("im2uint16: indexed image values must be in [1, 65536]", 0, 0, fn, "", "numkit:im2uint16:range");
     }
     return out;
@@ -325,7 +326,7 @@ Value mat2gray(const Value &x, const Value &range, keel::Allocator *mr)
         if (!range.isNumeric() || range.numel() != 2u)
             throw Error("mat2gray: range must be a 2-element numeric vector",
                         0, 0, "mat2gray", "", "numkit:mat2gray:size");
-        const auto rv = range.viewDouble(scratch);
+        const auto rv = coerce::viewDouble(range, scratch);
         lo = rv[0];
         hi = rv[1];
     }
@@ -333,8 +334,8 @@ Value mat2gray(const Value &x, const Value &range, keel::Allocator *mr)
     Value out = x.isScalar() ? Value::matrix(1, 1, ValueType::DOUBLE, mr)
                              : Value::forDimsUninit(x.dims(), ValueType::DOUBLE, mr);
     if (n == 0u) return out;
-    stem::image::mat2gray_f64(x.viewDouble(scratch), lo, hi,
-                              keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n));
+    stem::image::mat2gray_f64(coerce::viewDouble(x, scratch), lo, hi,
+                              keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), n));
     return out;
 }
 
@@ -350,7 +351,7 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
         if (N == 0u) return out;
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const Value cmapD = (x.type() == ValueType::DOUBLE) ? x : detail::im2double(x, scratch.allocator());
-        stem::image::cmap2gray_nx3(cmapD.viewDouble(scratch), N, out.asMutArrayRef<keel::f64>());
+        stem::image::cmap2gray_nx3(coerce::viewDouble(cmapD, scratch), N, out.spanMut<keel::f64>());
         return out;
     }
     const keel::usize H = d.rows(), W = d.cols();
@@ -358,48 +359,48 @@ Value rgb2gray(const Value &x, keel::Allocator *mr)
     Value out = Value::matrix(H, W, x.type(), mr);
 
     if (x.type() == ValueType::UINT8) {
-        const keel::u8 *R = x.uint8Data();
+        const keel::u8 *R = x.data<keel::u8>();
         keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::u8>(R, plane),
             keel::ArrayRef<keel::u8>(R + plane, plane),
             keel::ArrayRef<keel::u8>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), plane)));
+            keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), plane)));
         return out;
     }
     if (x.type() == ValueType::DOUBLE) {
-        const keel::f64 *R = x.doubleData();
+        const keel::f64 *R = x.data<keel::f64>();
         keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::f64>(R, plane),
             keel::ArrayRef<keel::f64>(R + plane, plane),
             keel::ArrayRef<keel::f64>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), plane)));
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), plane)));
         return out;
     }
     if (x.type() == ValueType::SINGLE) {
-        const keel::f32 *R = x.singleData();
+        const keel::f32 *R = x.data<keel::f32>();
         keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::f32>(R, plane),
             keel::ArrayRef<keel::f32>(R + plane, plane),
             keel::ArrayRef<keel::f32>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::f32>(out.singleDataMut(), plane)));
+            keel::MutArrayRef<keel::f32>(out.dataMut<keel::f32>(), plane)));
         return out;
     }
     if (x.type() == ValueType::UINT16) {
-        const keel::u16 *R = x.uint16Data();
+        const keel::u16 *R = x.data<keel::u16>();
         keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::u16>(R, plane),
             keel::ArrayRef<keel::u16>(R + plane, plane),
             keel::ArrayRef<keel::u16>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::u16>(out.uint16DataMut(), plane)));
+            keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), plane)));
         return out;
     }
     if (x.type() == ValueType::INT16) {
-        const keel::i16 *R = x.int16Data();
+        const keel::i16 *R = x.data<keel::i16>();
         keel::discard(stem::image::rgb_to_gray_planar(
             keel::ArrayRef<keel::i16>(R, plane),
             keel::ArrayRef<keel::i16>(R + plane, plane),
             keel::ArrayRef<keel::i16>(R + 2 * plane, plane),
-            keel::MutArrayRef<keel::i16>(out.int16DataMut(), plane)));
+            keel::MutArrayRef<keel::i16>(out.dataMut<keel::i16>(), plane)));
         return out;
     }
 
@@ -435,18 +436,18 @@ bool spatial_pages_eq(const Value &x, keel::usize want) {
 bool is_float_unit_image(const Value &x) {
     if (!isFloatType(x.type())) return false;
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-    return stem::image::is_unit_range_nonempty_f64(x.viewDouble(scratch));
+    return stem::image::is_unit_range_nonempty_f64(coerce::viewDouble(x, scratch));
 }
 
 bool is_pos_int_float(const Value &x) {
     if (!isFloatType(x.type())) return false;
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-    return stem::image::is_positive_integers_nonempty_f64(x.viewDouble(scratch));
+    return stem::image::is_positive_integers_nonempty_f64(coerce::viewDouble(x, scratch));
 }
 
 bool all_zero_or_one(const Value &x) {
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-    return stem::image::all_zero_or_one_f64(x.viewDouble(scratch));
+    return stem::image::all_zero_or_one_f64(coerce::viewDouble(x, scratch));
 }
 
 inline Value bool_scalar(bool b, keel::Allocator *mr) {
@@ -524,8 +525,8 @@ Value imcast(const Value &I, const Value &targetType, keel::ArrayRef<Value> opts
         if (N > 0u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             stem::image::nonzero_nonnan_to_u8(
-                I.viewDouble(scratch),
-                keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N));
+                coerce::viewDouble(I, scratch),
+                keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N));
         }
         return out;
     }
@@ -540,7 +541,7 @@ Value gray_colormap(keel::i32 n, keel::Allocator *mr)
     const keel::usize nu = keel::as<keel::usize>(keel::max(n, 0));
     Value map = Value::matrix(nu, 3, ValueType::DOUBLE, mr);
     stem::image::fill_gray_colormap(
-        keel::MutArrayRef<keel::f64>(map.doubleDataMut(), 3u * nu), nu);
+        keel::MutArrayRef<keel::f64>(map.dataMut<keel::f64>(), 3u * nu), nu);
     return map;
 }
 
@@ -648,12 +649,12 @@ void gray2ind(const Value &I, const Value &nArg, keel::MutArrayRef<Value> outs, 
     const bool isFloat = isFloatType(cls);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto iv = I.viewDouble(scratch);
+    const auto iv = coerce::viewDouble(I, scratch);
     const bool ok = (outT == ValueType::UINT8)
         ? stem::image::gray2ind_quantize_u8(
-              iv, isFloat, low, scale, n, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N))
+              iv, isFloat, low, scale, n, keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), N))
         : stem::image::gray2ind_quantize_u16(
-              iv, isFloat, low, scale, n, keel::MutArrayRef<keel::u16>(out.uint16DataMut(), N));
+              iv, isFloat, low, scale, n, keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), N));
     if (!ok)
         throw Error("gray2ind: float values must be in [0, 1]",
                     0, 0, "gray2ind", "", "numkit:gray2ind:range");
@@ -671,7 +672,7 @@ Value ind2gray(const Value &idx, const Value &mapIn, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> graycm(M, 0.0, scratch.allocator());
-    stem::image::colormap_to_gray(map.viewDouble(scratch), M, graycm.as_mut_ref());
+    stem::image::colormap_to_gray(coerce::viewDouble(map, scratch), M, graycm.as_mut_ref());
 
     const auto &d = idxUsed.dims();
     const keel::usize N = idxUsed.numel();
@@ -689,34 +690,34 @@ Value ind2gray(const Value &idx, const Value &mapIn, keel::Allocator *mr)
     if (outT == ValueType::DOUBLE) {
         Value out = Value::forDims(d, ValueType::DOUBLE, mr);
         stem::image::ind2gray_float(
-            idxUsed.viewDouble(scratch), graycm.as_ref(),
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
+            coerce::viewDouble(idxUsed, scratch), graycm.as_ref(),
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), N));
         return out;
     }
     if (outT == ValueType::SINGLE) {
         keel::Array<keel::f64> tmp(N, 0.0, scratch.allocator());
-        stem::image::ind2gray_float(idxUsed.viewDouble(scratch), graycm.as_ref(), tmp.as_mut_ref());
+        stem::image::ind2gray_float(coerce::viewDouble(idxUsed, scratch), graycm.as_ref(), tmp.as_mut_ref());
         return fromBuffer(d, tmp.as_ref(), ValueType::SINGLE, mr);
     }
     if (outT == ValueType::UINT8) {
         Value out = Value::forDims(d, ValueType::UINT8, mr);
         stem::image::ind2gray_u8(
-            keel::ArrayRef<keel::u8>(idx.uint8Data(), N), graycm.as_ref(),
-            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N));
+            keel::ArrayRef<keel::u8>(idx.data<keel::u8>(), N), graycm.as_ref(),
+            keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), N));
         return out;
     }
     if (outT == ValueType::UINT16) {
         Value out = Value::forDims(d, ValueType::UINT16, mr);
         stem::image::ind2gray_u16(
-            keel::ArrayRef<keel::u16>(idx.uint16Data(), N), graycm.as_ref(),
-            keel::MutArrayRef<keel::u16>(out.uint16DataMut(), N));
+            keel::ArrayRef<keel::u16>(idx.data<keel::u16>(), N), graycm.as_ref(),
+            keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), N));
         return out;
     }
     if (outT == ValueType::LOGICAL) {
         Value out = Value::forDims(d, ValueType::UINT8, mr);
         stem::image::ind2gray_u8(
-            keel::ArrayRef<keel::u8>(idx.logicalData(), N), graycm.as_ref(),
-            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N));
+            keel::ArrayRef<keel::u8>(idx.logicalSpan().data(), N), graycm.as_ref(),
+            keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), N));
         return out;
     }
     throw Error("ind2gray: X must be double, single, uint8, uint16, or logical",
@@ -745,9 +746,9 @@ Value ind2rgb(const Value &idx, const Value &map, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const bool isFloatIdx = isFloatType(idx.type());
     stem::image::ind2rgb_planar(
-        rgbIdxC.viewDouble(scratch), isFloatIdx,
-        rgbMapC.viewDouble(scratch), M,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 3u * N));
+        coerce::viewDouble(rgbIdxC, scratch), isFloatIdx,
+        coerce::viewDouble(rgbMapC, scratch), M,
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), 3u * N));
     return out;
 }
 
@@ -837,8 +838,8 @@ Value intlut(const Value &A, const Value &LUT, keel::Allocator *mr)
     const keel::i64 shift = (A.type() == ValueType::INT16) ? 32768 : 0;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> outVals(N, 0.0, scratch.allocator());
-    stem::image::intlut_apply(A.viewDouble(scratch), shift,
-                              LUT.viewDouble(scratch), outVals.as_mut_ref());
+    stem::image::intlut_apply(coerce::viewDouble(A, scratch), shift,
+                              coerce::viewDouble(LUT, scratch), outVals.as_mut_ref());
     return fromBuffer(A.dims(), outVals.as_ref(), ltype, mr);
 }
 

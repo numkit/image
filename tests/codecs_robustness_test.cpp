@@ -3,6 +3,7 @@
 // Stress tests, corrupt buffer handling, and edge cases for in-tree codecs.
 
 #include <keel/core.h>
+#include <keel/array.h>
 #include <gtest/gtest.h>
 #include "deflate.hpp"
 #include "bmp_codec.hpp"
@@ -47,7 +48,7 @@ TEST(CodecsRobustnessTest, EmptyAndTinyBuffersThrowCleanly) {
 
 TEST(CodecsRobustnessTest, TruncatedPngAndBadCrc) {
     Value img = Value::matrix(10, 10, ValueType::UINT8);
-    for (keel::usize i = 0; i < 100; ++i) img.uint8DataMut()[i] = static_cast<keel::u8>(i);
+    for (keel::usize i = 0; i < 100; ++i) img.dataMut<keel::u8>()[i] = static_cast<keel::u8>(i);
 
     keel::String pngBytes = writePngToBytes(img);
     ASSERT_GT(pngBytes.size(), 20u);
@@ -92,7 +93,7 @@ TEST(CodecsRobustnessTest, ExtremeDimensionsRoundTrip) {
         Value gray = Value::matrix(H, W, ValueType::UINT8);
         for (keel::usize y = 0; y < H; ++y) {
             for (keel::usize x = 0; x < W; ++x) {
-                gray.uint8DataMut()[x * H + y] = static_cast<keel::u8>((x * 17 + y * 31) % 256);
+                gray.dataMut<keel::u8>()[x * H + y] = static_cast<keel::u8>((x * 17 + y * 31) % 256);
             }
         }
 
@@ -101,28 +102,28 @@ TEST(CodecsRobustnessTest, ExtremeDimensionsRoundTrip) {
         Value pngBack = readPng(reinterpret_cast<const keel::u8*>(pngData.data()), pngData.size());
         EXPECT_EQ(pngBack.dims().rows(), H);
         EXPECT_EQ(pngBack.dims().cols(), W);
-        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(pngBack.uint8Data()[i], gray.uint8Data()[i]);
+        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(pngBack.data<keel::u8>()[i], gray.data<keel::u8>()[i]);
 
         // BMP (tests 4-byte row padding on odd strides)
         keel::String bmpData = writeBmpToBytes(gray);
         Value bmpBack = readBmp(reinterpret_cast<const keel::u8*>(bmpData.data()), bmpData.size());
         EXPECT_EQ(bmpBack.dims().rows(), H);
         EXPECT_EQ(bmpBack.dims().cols(), W);
-        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(bmpBack.uint8Data()[i], gray.uint8Data()[i]);
+        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(bmpBack.data<keel::u8>()[i], gray.data<keel::u8>()[i]);
 
         // TGA
         keel::String tgaData = writeTgaToBytes(gray);
         Value tgaBack = readTga(reinterpret_cast<const keel::u8*>(tgaData.data()), tgaData.size());
         EXPECT_EQ(tgaBack.dims().rows(), H);
         EXPECT_EQ(tgaBack.dims().cols(), W);
-        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(tgaBack.uint8Data()[i], gray.uint8Data()[i]);
+        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(tgaBack.data<keel::u8>()[i], gray.data<keel::u8>()[i]);
 
         // PNM PGM
         keel::String pnmData = writePnmToBytes(gray);
         Value pnmBack = readPnm(reinterpret_cast<const keel::u8*>(pnmData.data()), pnmData.size());
         EXPECT_EQ(pnmBack.dims().rows(), H);
         EXPECT_EQ(pnmBack.dims().cols(), W);
-        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(pnmBack.uint8Data()[i], gray.uint8Data()[i]);
+        for (keel::usize i = 0; i < H * W; ++i) EXPECT_EQ(pnmBack.data<keel::u8>()[i], gray.data<keel::u8>()[i]);
     }
 }
 
@@ -196,22 +197,22 @@ TEST(CodecsRobustnessTest, PngAllFiveFilterTypes) {
     EXPECT_EQ(decoded.dims().cols(), W);
 
     // Verify row 0 (None filter)
-    EXPECT_EQ(decoded.uint8Data()[0 * H + 0], 10);
-    EXPECT_EQ(decoded.uint8Data()[1 * H + 0], 20);
-    EXPECT_EQ(decoded.uint8Data()[2 * H + 0], 30);
-    EXPECT_EQ(decoded.uint8Data()[3 * H + 0], 40);
+    EXPECT_EQ(decoded.data<keel::u8>()[0 * H + 0], 10);
+    EXPECT_EQ(decoded.data<keel::u8>()[1 * H + 0], 20);
+    EXPECT_EQ(decoded.data<keel::u8>()[2 * H + 0], 30);
+    EXPECT_EQ(decoded.data<keel::u8>()[3 * H + 0], 40);
 
     // Verify row 1 (Sub filter)
-    EXPECT_EQ(decoded.uint8Data()[0 * H + 1], 15);
-    EXPECT_EQ(decoded.uint8Data()[1 * H + 1], 25);
-    EXPECT_EQ(decoded.uint8Data()[2 * H + 1], 35);
-    EXPECT_EQ(decoded.uint8Data()[3 * H + 1], 45);
+    EXPECT_EQ(decoded.data<keel::u8>()[0 * H + 1], 15);
+    EXPECT_EQ(decoded.data<keel::u8>()[1 * H + 1], 25);
+    EXPECT_EQ(decoded.data<keel::u8>()[2 * H + 1], 35);
+    EXPECT_EQ(decoded.data<keel::u8>()[3 * H + 1], 45);
 
     // Verify row 2 (Up filter)
-    EXPECT_EQ(decoded.uint8Data()[0 * H + 2], 25);
-    EXPECT_EQ(decoded.uint8Data()[1 * H + 2], 35);
-    EXPECT_EQ(decoded.uint8Data()[2 * H + 2], 45);
-    EXPECT_EQ(decoded.uint8Data()[3 * H + 2], 55);
+    EXPECT_EQ(decoded.data<keel::u8>()[0 * H + 2], 25);
+    EXPECT_EQ(decoded.data<keel::u8>()[1 * H + 2], 35);
+    EXPECT_EQ(decoded.data<keel::u8>()[2 * H + 2], 45);
+    EXPECT_EQ(decoded.data<keel::u8>()[3 * H + 2], 55);
 }
 
 // ============================================================================
@@ -233,12 +234,12 @@ TEST(CodecsRobustnessTest, PnmAsciiWithCommentsAndWhitespace) {
     Value pgm = readPnm(reinterpret_cast<const keel::u8*>(pgmAscii.data()), pgmAscii.size());
     EXPECT_EQ(pgm.dims().rows(), 2u);
     EXPECT_EQ(pgm.dims().cols(), 3u);
-    EXPECT_EQ(pgm.uint8Data()[0 * 2 + 0], 10);
-    EXPECT_EQ(pgm.uint8Data()[1 * 2 + 0], 20);
-    EXPECT_EQ(pgm.uint8Data()[2 * 2 + 0], 30);
-    EXPECT_EQ(pgm.uint8Data()[0 * 2 + 1], 40);
-    EXPECT_EQ(pgm.uint8Data()[1 * 2 + 1], 50);
-    EXPECT_EQ(pgm.uint8Data()[2 * 2 + 1], 60);
+    EXPECT_EQ(pgm.data<keel::u8>()[0 * 2 + 0], 10);
+    EXPECT_EQ(pgm.data<keel::u8>()[1 * 2 + 0], 20);
+    EXPECT_EQ(pgm.data<keel::u8>()[2 * 2 + 0], 30);
+    EXPECT_EQ(pgm.data<keel::u8>()[0 * 2 + 1], 40);
+    EXPECT_EQ(pgm.data<keel::u8>()[1 * 2 + 1], 50);
+    EXPECT_EQ(pgm.data<keel::u8>()[2 * 2 + 1], 60);
 
     // P3 PPM with multiple comments
     std::string ppmAscii =
@@ -255,11 +256,11 @@ TEST(CodecsRobustnessTest, PnmAsciiWithCommentsAndWhitespace) {
     EXPECT_EQ(ppm.dims().pages(), 3u);
     const keel::usize plane = 2;
     // Pixel 0 (Red)
-    EXPECT_EQ(ppm.uint8Data()[0 * 1 + 0], 255);
-    EXPECT_EQ(ppm.uint8Data()[plane + 0 * 1 + 0], 0);
-    EXPECT_EQ(ppm.uint8Data()[2 * plane + 0 * 1 + 0], 0);
+    EXPECT_EQ(ppm.data<keel::u8>()[0 * 1 + 0], 255);
+    EXPECT_EQ(ppm.data<keel::u8>()[plane + 0 * 1 + 0], 0);
+    EXPECT_EQ(ppm.data<keel::u8>()[2 * plane + 0 * 1 + 0], 0);
     // Pixel 1 (Green)
-    EXPECT_EQ(ppm.uint8Data()[1 * 1 + 0], 0);
-    EXPECT_EQ(ppm.uint8Data()[plane + 1 * 1 + 0], 255);
-    EXPECT_EQ(ppm.uint8Data()[2 * plane + 1 * 1 + 0], 0);
+    EXPECT_EQ(ppm.data<keel::u8>()[1 * 1 + 0], 0);
+    EXPECT_EQ(ppm.data<keel::u8>()[plane + 1 * 1 + 0], 255);
+    EXPECT_EQ(ppm.data<keel::u8>()[2 * plane + 1 * 1 + 0], 0);
 }

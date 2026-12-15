@@ -19,6 +19,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::image {
@@ -109,7 +110,7 @@ Value binop(const Value &x, const Value &y, stem::image::ArithOp op,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> acc(n, 0.0, scratch.allocator());
-    stem::image::imarith_binary(op, x.viewDouble(scratch), y.viewDouble(scratch), acc.as_mut_ref());
+    stem::image::imarith_binary(op, coerce::viewDouble(x, scratch), coerce::viewDouble(y, scratch), acc.as_mut_ref());
     if (outType == ValueType::LOGICAL) {
         keel::Array<keel::u8> lbuf(n, 0u, scratch.allocator());
         stem::image::saturate_logical_u8(acc.as_ref(), lbuf.as_mut_ref());
@@ -124,7 +125,7 @@ Value unopComplement(const Value &x, keel::f64 cmax, keel::Allocator *mr) {
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> acc(n, 0.0, scratch.allocator());
-    stem::image::imarith_complement(x.viewDouble(scratch), cmax, acc.as_mut_ref());
+    stem::image::imarith_complement(coerce::viewDouble(x, scratch), cmax, acc.as_mut_ref());
     if (x.type() == ValueType::LOGICAL) {
         keel::Array<keel::u8> lbuf(n, 0u, scratch.allocator());
         stem::image::saturate_logical_u8(acc.as_ref(), lbuf.as_mut_ref());
@@ -190,7 +191,7 @@ Value imlincomb_compute(keel::ArrayRef<keel::f64> coefs, keel::ArrayRef<Value> i
 
     keel::usize idx = 0u;
     keel::for_each(images, [&](const Value &xk) {
-        stem::image::lincomb_accumulate(xk.viewDouble(scratch), coefs[idx++], acc.as_mut_ref());
+        stem::image::lincomb_accumulate(coerce::viewDouble(xk, scratch), coefs[idx++], acc.as_mut_ref());
     });
     const keel::f64 bias = (coefs.size() == images.size() + 1u) ? coefs.back() : 0.0;
     if (bias != 0.0) stem::image::add_scalar(acc.as_mut_ref(), bias);
@@ -299,18 +300,18 @@ Value imapplymatrix(const Value &m, const Value &x, keel::ArrayRef<Value> opts, 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (m.isComplex() || x.isComplex()) {
         Value out = Value::forDims(outDims, ValueType::COMPLEX, mr);
-        keel::MutArrayRef<keel::c64> outRef(out.complexDataMut(), Mrows * plane);
-        stem::image::imapplymatrix_complex(m.viewMatComplex(scratch), x.viewComplex(scratch), plane, outRef);
+        keel::MutArrayRef<keel::c64> outRef(out.dataMut<keel::c64>(), Mrows * plane);
+        stem::image::imapplymatrix_complex(coerce::viewMatComplex(m, scratch), coerce::viewComplex(x, scratch), plane, outRef);
         if (hasBias)
-            stem::image::imapplymatrix_add_bias_complex(outRef, Mrows, plane, bias.viewComplex(scratch));
+            stem::image::imapplymatrix_add_bias_complex(outRef, Mrows, plane, coerce::viewComplex(bias, scratch));
         return out;
     }
 
     keel::Array<keel::f64> acc(Mrows * plane, 0.0, scratch.allocator());
-    stem::image::imapplymatrix_real(m.viewMatDouble(scratch), x.viewDouble(scratch),
+    stem::image::imapplymatrix_real(coerce::viewMatDouble(m, scratch), coerce::viewDouble(x, scratch),
                                     plane, acc.as_mut_ref());
     if (hasBias)
-        stem::image::imapplymatrix_add_bias(acc.as_mut_ref(), Mrows, plane, bias.viewDouble(scratch));
+        stem::image::imapplymatrix_add_bias(acc.as_mut_ref(), Mrows, plane, coerce::viewDouble(bias, scratch));
     return fromBuffer(outDims, acc.as_ref(), output_class, mr);
 }
 

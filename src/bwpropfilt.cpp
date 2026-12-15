@@ -21,6 +21,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 namespace {
@@ -62,7 +63,7 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
         throw Error(keel::format("{}: CC.ImageSize too short", fn),
                     0, 0, fn, "", keel::format("numkit:{}:sizeDim", fn));
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto szv = sz.viewDouble(scratch);
+    const auto szv = coerce::viewDouble(sz, scratch);
     info.H = keel::as<keel::i32>(szv[0]);
     info.W = keel::as<keel::i32>(szv[1]);
     if (const Value *vConn = el.get("Connectivity"))
@@ -73,7 +74,7 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
     info.comp_offsets.push_back(0);
     keel::for_each(cells::items(pl).as_ref().slice(0u, K), [&](const Value &cell) {
         stem::image::cc_append_linear_indices_1based(
-            cell.viewDouble(scratch), info.H,
+            coerce::viewDouble(cell, scratch), info.H,
             info.pixel_rows, info.pixel_cols, info.comp_offsets);
     });
     return info;
@@ -169,7 +170,7 @@ Value bwpropfiltCore(const Value &BW, const Value &CC, const Value &marker,
     const keel::usize wu = keel::as<keel::usize>(info.W);
     const keel::MatRef<keel::f64> marker_ref =
         marker.isEmpty() ? keel::MatRef<keel::f64>{}
-                         : keel::MatRef<keel::f64>(marker.viewDouble(scratch), hu, wu);
+                         : keel::MatRef<keel::f64>(coerce::viewDouble(marker, scratch), hu, wu);
     keel::Array<keel::f64> vals(K, 0.0, scratch.allocator());
     keel::discard(stem::image::region_component_attrs(
         info.pixel_rows.as_ref(), info.pixel_cols.as_ref(), info.comp_offsets.as_ref(),
@@ -204,7 +205,7 @@ Value bwpropfiltCore(const Value &BW, const Value &CC, const Value &marker,
     stem::image::paint_kept_components(
         info.pixel_rows.as_ref(), info.pixel_cols.as_ref(), info.comp_offsets.as_ref(),
         keep.as_ref(), info.H,
-        keel::MutArrayRef<keel::u8>(outBW.logicalDataMut(), hu * wu));
+        keel::MutArrayRef<keel::u8>(outBW.logicalSpanMut().data(), hu * wu));
     return outBW;
 }
 
@@ -248,7 +249,7 @@ Value bwpropfilt(const Value &in1, const Value &in2, const Value &in3,
             argcheck::expectedReal(p, 2, "n", "bwpropfilt"), 2, "n", "bwpropfilt"));
     } else if (p.numel() == 2u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto pv = p.viewDouble(scratch);
+        const auto pv = coerce::viewDouble(p, scratch);
         p_min = pv[0];
         p_max = pv[1];
         if (p_min > p_max)

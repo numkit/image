@@ -20,6 +20,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 
@@ -44,7 +45,7 @@ void validate_image_and_mask(const Value &A, const Value &mask,
     if (md.rows() != H || md.cols() != W || md.pages() > 1)
         throw Error(keel::format("{}: Mask must be H×W matching the image", fn),
                     0, 0, fn, "", "numkit:image:maskShape");
-    maskFlat = mask.toLogicalArray(alloc);
+    maskFlat = coerce::toLogicalArray(mask, alloc);
 }
 
 keel::usize count_selected(keel::usize npix, keel::ArrayRef<keel::u8> mask)
@@ -56,9 +57,9 @@ keel::usize count_selected(keel::usize npix, keel::ArrayRef<keel::u8> mask)
 Value make_row3(stem::image::Color3 c, keel::Allocator *mr)
 {
     Value out = Value::matrix(1, 3, ValueType::DOUBLE, mr);
-    out.doubleDataMut()[0] = c.c0;
-    out.doubleDataMut()[1] = c.c1;
-    out.doubleDataMut()[2] = c.c2;
+    out.dataMut<keel::f64>()[0] = c.c0;
+    out.dataMut<keel::f64>()[1] = c.c1;
+    out.dataMut<keel::f64>()[2] = c.c2;
     return out;
 }
 
@@ -97,7 +98,7 @@ Value illumwhite_compute(const Value &A, keel::f64 P, const Value &mask,
                     0, 0, "illumwhite", "", "numkit:illumwhite:emptyMask");
 
     const Value aD = (A.type() == ValueType::DOUBLE) ? A : detail::im2double(A, scratch.allocator());
-    const auto av = aD.viewDouble(scratch);
+    const auto av = coerce::viewDouble(aD, scratch);
     const auto res = stem::image::illumwhite_planar(
         av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
         maskFlat.as_ref(), P, scratch.allocator());
@@ -145,7 +146,7 @@ Value illumgray_compute(const Value &A, keel::ArrayRef<keel::f64> P,
                     0, 0, "illumgray", "", "numkit:illumgray:emptyTrim");
 
     const Value aD = (A.type() == ValueType::DOUBLE) ? A : detail::im2double(A, scratch.allocator());
-    const auto av = aD.viewDouble(scratch);
+    const auto av = coerce::viewDouble(aD, scratch);
     const auto res = stem::image::illumgray_planar(
         av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
         maskFlat.as_ref(), p_lo, p_hi, norm_exp, scratch.allocator());
@@ -172,7 +173,7 @@ Value illumpca_compute(const Value &A, keel::f64 P, const Value &mask,
                     0, 0, "illumpca", "", "numkit:illumpca:emptyMask");
 
     if (A.type() == ValueType::SINGLE) {
-        const keel::f32 *sp = A.singleData();
+        const keel::f32 *sp = A.data<keel::f32>();
         const auto res = stem::image::illumpca_planar_f32(
             keel::ArrayRef<keel::f32>(sp, npix),
             keel::ArrayRef<keel::f32>(sp + npix, npix),
@@ -184,7 +185,7 @@ Value illumpca_compute(const Value &A, keel::f64 P, const Value &mask,
         return make_row3(*res, mr);
     }
     const Value aD = detail::im2double(A, scratch.allocator());
-    const auto av = aD.viewDouble(scratch);
+    const auto av = coerce::viewDouble(aD, scratch);
     const auto res = stem::image::illumpca_planar(
         av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
         maskFlat.as_ref(), P, scratch.allocator());
@@ -241,8 +242,8 @@ Value imcolordiff_compute(const Value &I1, const Value &I2,
 
     const keel::usize N = out_h * out_w;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto av = A.viewDouble(scratch);
-    const auto bv = B.viewDouble(scratch);
+    const auto av = coerce::viewDouble(A, scratch);
+    const auto bv = coerce::viewDouble(B, scratch);
 
     keel::Array<keel::f64> diff(N, 0.0, scratch.allocator());
     const auto std_enum = is_2000 ? stem::image::ColorDiffStandard::Ciede2000
@@ -298,7 +299,7 @@ Value illumgray(const Value &A, keel::ArrayRef<Value> opts, keel::Allocator *mr)
         if (n == 1u) {
             P.push_back(pVal->toScalar());
         } else if (n == 2u) {
-            const auto pv = pVal->viewDouble(scratch);
+            const auto pv = coerce::viewDouble(*pVal, scratch);
             P.push_back(pv[0]);
             P.push_back(pv[1]);
         } else if (n != 0u) {

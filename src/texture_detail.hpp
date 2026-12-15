@@ -10,6 +10,7 @@
 #include "type_gates.hpp"
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 
@@ -23,7 +24,7 @@ inline void data_gray_limits(const Value &I, keel::f64 &lo, keel::f64 &hi)
         return;
     }
     keel::ArenaTemp scratch = keel::get_scratch();
-    const auto dv = I.viewDouble(scratch);
+    const auto dv = coerce::viewDouble(I, scratch);
     const auto mm = keel::minmax_element(dv.data(), dv.data() + dv.size());
     lo = *mm.min;
     hi = *mm.max;

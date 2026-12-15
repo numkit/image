@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::image {
@@ -28,7 +29,7 @@ keel::Array<keel::f32> toSingle01Full(const Value &I, keel::ArenaTemp &scratch)
     keel::Array<keel::f32> out(I.numel(), 0.0f, scratch.allocator());
     keel::f64 scale = 1.0, offset = 0.0;
     internal::classToUnitScaleOffset(I.type(), scale, offset);
-    stem::image::to_unit_f32(I.viewDouble(scratch), scale, offset, false, out.as_mut_ref());
+    stem::image::to_unit_f32(coerce::viewDouble(I, scratch), scale, offset, false, out.as_mut_ref());
     return out;
 }
 

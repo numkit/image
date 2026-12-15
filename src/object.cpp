@@ -26,6 +26,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 
@@ -33,12 +34,12 @@ namespace {
 
 keel::Array<keel::f64> extract_double(const Value &V, keel::Allocator *mr)
 {
-    return V.toDoubleArray(mr);
+    return coerce::toDoubleArray(V, mr);
 }
 
 keel::Array<keel::u8> extract_bw(const Value &BW, keel::Allocator *mr)
 {
-    return BW.toLogicalArray(mr);
+    return coerce::toLogicalArray(BW, mr);
 }
 
 stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method, const char *fn)
@@ -122,8 +123,8 @@ imgradientxyCore(const Value &I, keel::StringRef method, keel::Allocator *mr)
     auto in = extract_double(I, mr);
     keel::discard(stem::image::imgradientxy_2d(
         keel::MatRef<keel::f64>(in.as_ref(), H, W), gm,
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), H * W), H, W),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), H * W), H, W)));
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.dataMut<keel::f64>(), H * W), H, W),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.dataMut<keel::f64>(), H * W), H, W)));
     return keel::make_tuple(keel::move(Gx), keel::move(Gy));
 }
 
@@ -152,15 +153,15 @@ imgradientxyzCore(const Value &V, keel::StringRef method, keel::Allocator *mr)
         auto in = extract_double(V, mr);
         keel::discard(stem::image::imgradientxyz_3d(
             keel::VolRef<keel::f64>(in.as_ref(), H, W, D), gm,
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), N), H, W, D),
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), N), H, W, D),
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gz.doubleDataMut(), N), H, W, D)));
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.dataMut<keel::f64>(), N), H, W, D),
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.dataMut<keel::f64>(), N), H, W, D),
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gz.dataMut<keel::f64>(), N), H, W, D)));
     }
 
     if (outT == ValueType::SINGLE) {
         auto cast_single = [&](Value &G) {
             G = fromBuffer(Dims{H, W, D},
-                                  keel::ArrayRef<keel::f64>(G.doubleData(), N),
+                                  keel::ArrayRef<keel::f64>(G.data<keel::f64>(), N),
                                   ValueType::SINGLE, mr);
         };
         cast_single(Gx); cast_single(Gy); cast_single(Gz);
@@ -185,7 +186,7 @@ imgradient3FromGradsCore(const Value &Gx, const Value &Gy, const Value &Gz, keel
     keel::Array<keel::f64> az(N, 0.0, scratch.allocator());
     keel::Array<keel::f64> elev(N, 0.0, scratch.allocator());
     stem::image::gradient3_mag_az_elev(
-        Gx.viewDouble(scratch), Gy.viewDouble(scratch), Gz.viewDouble(scratch),
+        coerce::viewDouble(Gx, scratch), coerce::viewDouble(Gy, scratch), coerce::viewDouble(Gz, scratch),
         mag.as_mut_ref(), az.as_mut_ref(), elev.as_mut_ref());
     return keel::make_tuple(
         fromBuffer(Gx.dims(), mag.as_ref(), outT, mr),
@@ -215,7 +216,7 @@ imgradientFromGradsCore(const Value &Gx, const Value &Gy, bool needDir, keel::Al
     keel::Array<keel::f64> mag(N, 0.0, scratch.allocator());
     keel::Array<keel::f64> dir(needDir ? N : 0u, 0.0, scratch.allocator());
     stem::image::gradient2_mag_dir(
-        Gx.viewDouble(scratch), Gy.viewDouble(scratch),
+        coerce::viewDouble(Gx, scratch), coerce::viewDouble(Gy, scratch),
         mag.as_mut_ref(), needDir ? dir.as_mut_ref() : keel::MutArrayRef<keel::f64>{});
     Value Gmag = fromBuffer(Gx.dims(), mag.as_ref(), outT, mr);
     Value Gdir = needDir ? fromBuffer(Gx.dims(), dir.as_ref(), outT, mr) : Value{};
@@ -233,9 +234,9 @@ imgradientCore(const Value &I, keel::StringRef method, bool needDir, keel::Alloc
         if (H > 0u && W > 0u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             keel::discard(stem::image::imgradient_roberts_2d(
-                keel::MatRef<keel::f64>(I.viewDouble(scratch), H, W),
-                keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gmag.doubleDataMut(), H * W), H, W),
-                needDir ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gdir.doubleDataMut(), H * W), H, W)
+                keel::MatRef<keel::f64>(coerce::viewDouble(I, scratch), H, W),
+                keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gmag.dataMut<keel::f64>(), H * W), H, W),
+                needDir ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gdir.dataMut<keel::f64>(), H * W), H, W)
                         : keel::MutMatRef<keel::f64>{}));
         }
         return keel::make_tuple(keel::move(Gmag), keel::move(Gdir));
@@ -247,17 +248,17 @@ imgradientCore(const Value &I, keel::StringRef method, bool needDir, keel::Alloc
         auto in = extract_double(I, mr);
         keel::discard(stem::image::imgradientxy_2d(
             keel::MatRef<keel::f64>(in.as_ref(), H, W), gm,
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.doubleDataMut(), H * W), H, W),
-            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.doubleDataMut(), H * W), H, W)));
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gx.dataMut<keel::f64>(), H * W), H, W),
+            keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(Gy.dataMut<keel::f64>(), H * W), H, W)));
     }
     const keel::usize N = Gx.numel();
     Value Gmag = Value::matrix(H, W, ValueType::DOUBLE, mr);
     Value Gdir = needDir ? Value::matrix(H, W, ValueType::DOUBLE, mr) : Value{};
     stem::image::gradient2_mag_dir(
-        keel::ArrayRef<keel::f64>(Gx.doubleData(), N),
-        keel::ArrayRef<keel::f64>(Gy.doubleData(), N),
-        keel::MutArrayRef<keel::f64>(Gmag.doubleDataMut(), N),
-        needDir ? keel::MutArrayRef<keel::f64>(Gdir.doubleDataMut(), N) : keel::MutArrayRef<keel::f64>{});
+        keel::ArrayRef<keel::f64>(Gx.data<keel::f64>(), N),
+        keel::ArrayRef<keel::f64>(Gy.data<keel::f64>(), N),
+        keel::MutArrayRef<keel::f64>(Gmag.dataMut<keel::f64>(), N),
+        needDir ? keel::MutArrayRef<keel::f64>(Gdir.dataMut<keel::f64>(), N) : keel::MutArrayRef<keel::f64>{});
     return keel::make_tuple(keel::move(Gmag), keel::move(Gdir));
 }
 
@@ -357,7 +358,7 @@ EdgeOut edgeCore(const Value &I, keel::ArrayRef<Value> opts, keel::usize nOut, k
                     eopts.method != stem::image::EdgeMethod::ApproxCanny)
                     throw Error("edge: two-element threshold vector only supported for Canny",
                                 0, 0, "edge", "", "numkit:edge:threshVec");
-                const auto tv = arg.viewDouble(scratch);
+                const auto tv = coerce::viewDouble(arg, scratch);
                 eopts.thresh_lo = tv[0];
                 eopts.thresh_hi = tv[1];
                 if (eopts.thresh_lo > eopts.thresh_hi || eopts.thresh_lo < 0.0 || eopts.thresh_hi >= 1.0)
@@ -401,12 +402,12 @@ EdgeOut edgeCore(const Value &I, keel::ArrayRef<Value> opts, keel::usize nOut, k
     Value IdStore;
     keel::ArrayRef<keel::f64> idRef;
     if (eopts.method == stem::image::EdgeMethod::ApproxCanny) {
-        idRef = I.viewDouble(scratch);
+        idRef = coerce::viewDouble(I, scratch);
     } else {
         IdStore = detail::im2double(I, scratch.allocator());
-        idRef = keel::ArrayRef<keel::f64>(IdStore.doubleData(), N);
+        idRef = keel::ArrayRef<keel::f64>(IdStore.data<keel::f64>(), N);
     }
-    keel::MutMatRef<keel::u8> out_ref(keel::MutArrayRef<keel::u8>(res.bw.logicalDataMut(), N), H, W);
+    keel::MutMatRef<keel::u8> out_ref(keel::MutArrayRef<keel::u8>(res.bw.logicalSpanMut().data(), N), H, W);
     keel::MutMatRef<keel::f64> gvRef, ghRef;
     const ValueType gradT = (I.type() == ValueType::SINGLE) ? ValueType::SINGLE : ValueType::DOUBLE;
     keel::Array<keel::f64> gvBuf(nOut >= 3u ? N : 0u, scratch.allocator());
@@ -423,8 +424,8 @@ EdgeOut edgeCore(const Value &I, keel::ArrayRef<Value> opts, keel::usize nOut, k
         if (eopts.method == stem::image::EdgeMethod::Canny ||
             eopts.method == stem::image::EdgeMethod::ApproxCanny) {
             res.thresh = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
-            res.thresh.doubleDataMut()[0] = usedLo;
-            res.thresh.doubleDataMut()[1] = usedHi;
+            res.thresh.dataMut<keel::f64>()[0] = usedLo;
+            res.thresh.dataMut<keel::f64>()[1] = usedHi;
         } else {
             res.thresh = Value::scalar(usedLo, mr);
         }
@@ -455,7 +456,7 @@ Value cornermetricCore(const Value &I, keel::StringRef method,
         if (filter_coef.numel() < 3 || (filter_coef.numel() % 2) == 0)
             throw Error("cornermetric: FilterCoefficients length must be odd and ≥ 3",
                         0, 0, "cornermetric", "", "numkit:cornermetric:filter");
-        fcoef = filter_coef.viewDouble(scratch);
+        fcoef = coerce::viewDouble(filter_coef, scratch);
     }
 
     Value Id = detail::im2double(I, scratch.allocator());
@@ -468,9 +469,9 @@ Value cornermetricCore(const Value &I, keel::StringRef method,
     const auto cm = (method == "Harris") ? stem::image::CornerMethod::Harris
                                          : stem::image::CornerMethod::MinimumEigenvalue;
     keel::discard(stem::image::cornermetric_2d(
-        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.doubleData(), H * W), H, W),
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Id.data<keel::f64>(), H * W), H, W),
         cm, sensitivity_factor, fcoef,
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), H * W), H, W),
         scratch.allocator()));
     return out;
 }
@@ -484,7 +485,7 @@ Value cornerCore(const Value &I, keel::StringRef method, keel::i32 maxN,
     Value Cm = cornermetricCore(I, method, sensitivity, filter_coef, scratch.allocator());
     const keel::usize M = Cm.dims().rows(), N = Cm.dims().cols();
     auto peaks_res = stem::image::corner_peaks_2d(
-        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Cm.doubleData(), M * N), M, N),
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(Cm.data<keel::f64>(), M * N), M, N),
         maxN, quality_level, scratch.allocator());
     keel::Array<stem::image::BoundaryPoint> peaks = peaks_res.is_ok()
                                                         ? keel::move(*peaks_res)
@@ -494,7 +495,7 @@ Value cornerCore(const Value &I, keel::StringRef method, keel::i32 maxN,
     Value out = Value::matrix(K, 2, ValueType::DOUBLE, mr);
     stem::image::unpack_boundary_points_1based(
         peaks.as_ref(), /*col_first=*/true,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 2u * K));
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), 2u * K));
     return out;
 }
 
@@ -509,7 +510,7 @@ void houghCore(const Value &BW, keel::f64 rho_res, const Value &theta_deg,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> theta(scratch.allocator());
-    if (!stem::image::build_or_validate_hough_theta(theta_deg.viewDouble(scratch), theta))
+    if (!stem::image::build_or_validate_hough_theta(coerce::viewDouble(theta_deg, scratch), theta))
         throw Error("hough: Theta values must lie in [-90, 90)",
                     0, 0, "hough", "", "numkit:hough:theta");
 
@@ -522,7 +523,7 @@ void houghCore(const Value &BW, keel::f64 rho_res, const Value &theta_deg,
     const keel::usize nrho = hr.rho.size(), ntheta = theta.size();
     H_out = Value::matrix(nrho, ntheta, ValueType::DOUBLE, mr);
     if (!hr.accumulator.empty())
-        keel::copy_n(hr.accumulator.data(), hr.accumulator.size(), H_out.doubleDataMut());
+        keel::copy_n(hr.accumulator.data(), hr.accumulator.size(), H_out.dataMut<keel::f64>());
     T_out = fromBuffer(Dims{1u, ntheta}, theta.as_ref(), ValueType::DOUBLE, mr);
     R_out = fromBuffer(Dims{1u, nrho}, hr.rho.as_ref(), ValueType::DOUBLE, mr);
 }
@@ -536,11 +537,11 @@ Value houghpeaksCore(const Value &H, keel::usize numpeaks, keel::f64 threshold,
         throw Error("houghpeaks: H must be 2-D", 0, 0, "houghpeaks", "", "numkit:houghpeaks:dim");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto theta = (theta_deg.numel() > 0u) ? theta_deg.viewDouble(scratch)
+    const auto theta = (theta_deg.numel() > 0u) ? coerce::viewDouble(theta_deg, scratch)
                                                 : keel::ArrayRef<keel::f64>{};
 
     auto peaks_res = stem::image::houghpeaks_2d(
-        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(H.doubleData(), H.numel()),
+        keel::MatRef<keel::f64>(keel::ArrayRef<keel::f64>(H.data<keel::f64>(), H.numel()),
                                 H.dims().rows(), H.dims().cols()),
         numpeaks, threshold, nhoodRho, nhoodTheta, theta, scratch.allocator());
     keel::Array<stem::image::BoundaryPoint> peaks = peaks_res.is_ok()
@@ -551,7 +552,7 @@ Value houghpeaksCore(const Value &H, keel::usize numpeaks, keel::f64 threshold,
     Value P = Value::matrix(nP, 2, ValueType::DOUBLE, mr);
     stem::image::unpack_boundary_points_1based(
         peaks.as_ref(), /*col_first=*/false,
-        keel::MutArrayRef<keel::f64>(P.doubleDataMut(), 2u * nP));
+        keel::MutArrayRef<keel::f64>(P.dataMut<keel::f64>(), 2u * nP));
     return P;
 }
 
@@ -576,11 +577,11 @@ Value houghlinesCore(const Value &BW, const Value &theta_deg, const Value &rho, 
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto bw = extract_bw(BW, scratch.allocator());
-    const auto th = theta_deg.viewDouble(scratch);
-    const auto rh = rho.viewDouble(scratch);
+    const auto th = coerce::viewDouble(theta_deg, scratch);
+    const auto rh = coerce::viewDouble(rho, scratch);
     const keel::usize nPeaks = peaks.dims().rows();
     keel::Array<stem::image::BoundaryPoint> p0(nPeaks, scratch.allocator());
-    stem::image::pack_boundary_points_1based(peaks.viewDouble(scratch), nPeaks, p0.as_mut_ref());
+    stem::image::pack_boundary_points_1based(coerce::viewDouble(peaks, scratch), nPeaks, p0.as_mut_ref());
 
     auto segs_res = stem::image::houghlines_2d(
         keel::MatRef<keel::u8>(bw.as_ref(), BW.dims().rows(), BW.dims().cols()),
@@ -595,11 +596,11 @@ Value houghlinesCore(const Value &BW, const Value &theta_deg, const Value &rho, 
     keel::usize i = 0u;
     keel::for_each(segs.as_ref(), [&](const stem::image::HoughLine &seg) {
         Value p1 = Value::matrix(1, 2, ValueType::DOUBLE, mr);
-        p1.doubleDataMut()[0] = seg.p1x + 1.0;
-        p1.doubleDataMut()[1] = seg.p1y + 1.0;
+        p1.dataMut<keel::f64>()[0] = seg.p1x + 1.0;
+        p1.dataMut<keel::f64>()[1] = seg.p1y + 1.0;
         Value p2 = Value::matrix(1, 2, ValueType::DOUBLE, mr);
-        p2.doubleDataMut()[0] = seg.p2x + 1.0;
-        p2.doubleDataMut()[1] = seg.p2y + 1.0;
+        p2.dataMut<keel::f64>()[0] = seg.p2x + 1.0;
+        p2.dataMut<keel::f64>()[1] = seg.p2y + 1.0;
         structs::setField(out, i, "point1", p1);
         structs::setField(out, i, "point2", p2);
         structs::setField(out, i, "theta", Value::scalar(seg.theta, mr));
@@ -646,7 +647,7 @@ imfindcirclesCore(const Value &A, keel::f64 rmin, keel::f64 rmax,
 
     const bool useSingle = (G.type() == ValueType::SINGLE);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto gbuf = G.viewDouble(scratch);
+    const auto gbuf = coerce::viewDouble(G, scratch);
     stem::image::FindCirclesOptions opts{};
     opts.polarity = (toLowerAscii(object_polarity) == "bright")
                         ? stem::image::CirclePolarity::Bright
@@ -670,9 +671,9 @@ imfindcirclesCore(const Value &A, keel::f64 rmin, keel::f64 rmax,
     Value metricOut  = Value::matrix(K, 1, ValueType::DOUBLE, mr);
     stem::image::unpack_circles_1based(
         circles.as_ref(),
-        keel::MutArrayRef<keel::f64>(centersOut.doubleDataMut(), 2u * K),
-        keel::MutArrayRef<keel::f64>(radiiOut.doubleDataMut(), K),
-        keel::MutArrayRef<keel::f64>(metricOut.doubleDataMut(), K));
+        keel::MutArrayRef<keel::f64>(centersOut.dataMut<keel::f64>(), 2u * K),
+        keel::MutArrayRef<keel::f64>(radiiOut.dataMut<keel::f64>(), K),
+        keel::MutArrayRef<keel::f64>(metricOut.dataMut<keel::f64>(), K));
     return {keel::move(centersOut), keel::move(radiiOut), keel::move(metricOut)};
 }
 
@@ -845,7 +846,7 @@ void hough(const Value &BW, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value>
             keel::iota(kIdx.as_mut_ref(), -n);
             keel::transform(kIdx.as_ref(), [&](keel::i32 k) noexcept {
                 return keel::as<keel::f64>(k) * step;
-            }, theta_deg.asMutArrayRef<keel::f64>());
+            }, theta_deg.spanMut<keel::f64>());
         } else {
             throw Error(keel::format("hough: unknown option '{}'", name),
                         0, 0, "hough", "", "numkit:hough:unknownNv");
@@ -889,7 +890,7 @@ Value houghpeaks(const Value &H, keel::ArrayRef<Value> opts, keel::Allocator *mr
                 throw Error("houghpeaks: NHoodSize must be a 2-elem numeric vector",
                             0, 0, "houghpeaks", "", "numkit:houghpeaks:nhoodSize");
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto vv = v.viewDouble(scratch);
+            const auto vv = coerce::viewDouble(v, scratch);
             const keel::f64 a = vv[0], b = vv[1];
             if (!(a > 0.0) || !(b > 0.0) || a != keel::floor(a) || b != keel::floor(b)
                 || keel::as<keel::i32>(a) % 2 == 0 || keel::as<keel::i32>(b) % 2 == 0)
@@ -937,7 +938,7 @@ void imfindcircles(const Value &A, const Value &radiusRange, keel::ArrayRef<Valu
                     0, 0, "imfindcircles", "", "numkit:imfindcircles:invalidRadiusRange");
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto rv = radiusRange.viewDouble(scratch);
+    const auto rv = coerce::viewDouble(radiusRange, scratch);
     const keel::f64 rmin = rv[0];
     const keel::f64 rmax = (radiusRange.numel() == 2u) ? rv[1] : rmin;
 

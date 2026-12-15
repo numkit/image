@@ -25,6 +25,7 @@
 #include <numkit/value/transform.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 #include <stem/image.h>
 
 #include "keel/dicom.h"
@@ -176,14 +177,14 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
             const keel::usize n = b.size() / 2u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::UINT16, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::UINT16, mr);
-            stem::image::dicom_decode_u16(b, be, out.asMutArrayRef<keel::u16>());
+            stem::image::dicom_decode_u16(b, be, out.spanMut<keel::u16>());
             return out;
         }
         case Vr::Ss: {
             const keel::usize n = b.size() / 2u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::INT16, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::INT16, mr);
-            stem::image::dicom_decode_i16(b, be, out.asMutArrayRef<keel::i16>());
+            stem::image::dicom_decode_i16(b, be, out.spanMut<keel::i16>());
             return out;
         }
         case Vr::Ul:
@@ -191,14 +192,14 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
             const keel::usize n = b.size() / 4u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::UINT32, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::UINT32, mr);
-            stem::image::dicom_decode_u32(b, be, out.asMutArrayRef<keel::u32>());
+            stem::image::dicom_decode_u32(b, be, out.spanMut<keel::u32>());
             return out;
         }
         case Vr::Sl: {
             const keel::usize n = b.size() / 4u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::INT32, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::INT32, mr);
-            stem::image::dicom_decode_i32(b, be, out.asMutArrayRef<keel::i32>());
+            stem::image::dicom_decode_i32(b, be, out.spanMut<keel::i32>());
             return out;
         }
         case Vr::Uv:
@@ -206,14 +207,14 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
             const keel::usize n = b.size() / 8u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::UINT64, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::UINT64, mr);
-            stem::image::dicom_decode_u64(b, be, out.asMutArrayRef<keel::u64>());
+            stem::image::dicom_decode_u64(b, be, out.spanMut<keel::u64>());
             return out;
         }
         case Vr::Sv: {
             const keel::usize n = b.size() / 8u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::INT64, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::INT64, mr);
-            stem::image::dicom_decode_i64(b, be, out.asMutArrayRef<keel::i64>());
+            stem::image::dicom_decode_i64(b, be, out.spanMut<keel::i64>());
             return out;
         }
         case Vr::Fl:
@@ -221,7 +222,7 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
             const keel::usize n = b.size() / 4u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::SINGLE, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::SINGLE, mr);
-            stem::image::dicom_decode_f32(b, be, out.asMutArrayRef<keel::f32>());
+            stem::image::dicom_decode_f32(b, be, out.spanMut<keel::f32>());
             return out;
         }
         case Vr::Fd:
@@ -229,14 +230,14 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
             const keel::usize n = b.size() / 8u;
             if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
             Value out = Value::matrixUninit(n, 1u, ValueType::DOUBLE, mr);
-            stem::image::dicom_decode_f64(b, be, out.asMutArrayRef<keel::f64>());
+            stem::image::dicom_decode_f64(b, be, out.spanMut<keel::f64>());
             return out;
         }
         case Vr::At: {
             const keel::usize pairs = b.size() / 4u;
             if (pairs == 0u) return Value::matrix(0u, 0u, ValueType::UINT16, mr);
             Value out = Value::matrixUninit(pairs * 2u, 1u, ValueType::UINT16, mr);
-            stem::image::dicom_decode_u16(b.slice(0u, pairs * 4u), be, out.asMutArrayRef<keel::u16>());
+            stem::image::dicom_decode_u16(b.slice(0u, pairs * 4u), be, out.spanMut<keel::u16>());
             return out;
         }
         case Vr::Ds:
@@ -318,27 +319,27 @@ Value pixelBufferToValue(const keel::dicom::PixelBuffer &pb, keel::Allocator *mr
     switch (pb.sample_format) {
         case keel::dicom::SampleFormat::U8:
             stem::image::dicom_interleaved_rm_to_planar_cm(
-                src, rows, cols, spp, frames, out.asMutArrayRef<keel::u8>());
+                src, rows, cols, spp, frames, out.spanMut<keel::u8>());
             break;
         case keel::dicom::SampleFormat::I8:
             stem::image::dicom_interleaved_rm_to_planar_cm(
-                src, rows, cols, spp, frames, out.asMutArrayRef<keel::i8>());
+                src, rows, cols, spp, frames, out.spanMut<keel::i8>());
             break;
         case keel::dicom::SampleFormat::U16:
             stem::image::dicom_interleaved_rm_to_planar_cm(
-                src, rows, cols, spp, frames, out.asMutArrayRef<keel::u16>());
+                src, rows, cols, spp, frames, out.spanMut<keel::u16>());
             break;
         case keel::dicom::SampleFormat::I16:
             stem::image::dicom_interleaved_rm_to_planar_cm(
-                src, rows, cols, spp, frames, out.asMutArrayRef<keel::i16>());
+                src, rows, cols, spp, frames, out.spanMut<keel::i16>());
             break;
         case keel::dicom::SampleFormat::U32:
             stem::image::dicom_interleaved_rm_to_planar_cm(
-                src, rows, cols, spp, frames, out.asMutArrayRef<keel::u32>());
+                src, rows, cols, spp, frames, out.spanMut<keel::u32>());
             break;
         case keel::dicom::SampleFormat::I32:
             stem::image::dicom_interleaved_rm_to_planar_cm(
-                src, rows, cols, spp, frames, out.asMutArrayRef<keel::i32>());
+                src, rows, cols, spp, frames, out.spanMut<keel::i32>());
             break;
     }
 
@@ -373,7 +374,7 @@ Value extractPaletteMap(const keel::dicom::Dataset &ds, keel::Allocator *mr)
         rEl->value.as_ref(), rEl->big_endian,
         gEl->value.as_ref(), gEl->big_endian,
         bEl->value.as_ref(), bEl->big_endian,
-        n, scale, map.asMutArrayRef<keel::f64>());
+        n, scale, map.spanMut<keel::f64>());
     return map;
 }
 
@@ -402,7 +403,7 @@ keel::dicom::PixelBuffer valueToPixelBuffer(const Value &X, keel::u16 requestedB
         pb.bits_stored = (requestedBitsStored > 0u) ? requestedBitsStored : 1u;
         pb.data.resize(count);
         stem::image::dicom_planar_cm_logical_to_interleaved_rm(
-            keel::ArrayRef<keel::u8>(X.logicalData(), count), rows, cols, spp, frames, pb.data.as_mut_ref());
+            keel::ArrayRef<keel::u8>(X.logicalSpan().data(), count), rows, cols, spp, frames, pb.data.as_mut_ref());
     } else if (bw == 8u) {
         pb.sample_format = isSigned ? keel::dicom::SampleFormat::I8 : keel::dicom::SampleFormat::U8;
         pb.bits_allocated = 8u;
@@ -410,10 +411,10 @@ keel::dicom::PixelBuffer valueToPixelBuffer(const Value &X, keel::u16 requestedB
         pb.data.resize(count);
         if (isSigned) {
             stem::image::dicom_planar_cm_to_interleaved_rm(
-                X.asArrayRef<keel::i8>(), rows, cols, spp, frames, pb.data.as_mut_ref());
+                X.span<keel::i8>(), rows, cols, spp, frames, pb.data.as_mut_ref());
         } else {
             stem::image::dicom_planar_cm_to_interleaved_rm(
-                X.asArrayRef<keel::u8>(), rows, cols, spp, frames, pb.data.as_mut_ref());
+                X.span<keel::u8>(), rows, cols, spp, frames, pb.data.as_mut_ref());
         }
     } else if (bw == 16u) {
         pb.sample_format = isSigned ? keel::dicom::SampleFormat::I16 : keel::dicom::SampleFormat::U16;
@@ -422,10 +423,10 @@ keel::dicom::PixelBuffer valueToPixelBuffer(const Value &X, keel::u16 requestedB
         pb.data.resize(count * 2u);
         if (isSigned) {
             stem::image::dicom_planar_cm_to_interleaved_rm(
-                X.asArrayRef<keel::i16>(), rows, cols, spp, frames, pb.data.as_mut_ref());
+                X.span<keel::i16>(), rows, cols, spp, frames, pb.data.as_mut_ref());
         } else {
             stem::image::dicom_planar_cm_to_interleaved_rm(
-                X.asArrayRef<keel::u16>(), rows, cols, spp, frames, pb.data.as_mut_ref());
+                X.span<keel::u16>(), rows, cols, spp, frames, pb.data.as_mut_ref());
         }
     } else if (bw == 32u) {
         pb.sample_format = isSigned ? keel::dicom::SampleFormat::I32 : keel::dicom::SampleFormat::U32;
@@ -434,10 +435,10 @@ keel::dicom::PixelBuffer valueToPixelBuffer(const Value &X, keel::u16 requestedB
         pb.data.resize(count * 4u);
         if (isSigned) {
             stem::image::dicom_planar_cm_to_interleaved_rm(
-                X.asArrayRef<keel::i32>(), rows, cols, spp, frames, pb.data.as_mut_ref());
+                X.span<keel::i32>(), rows, cols, spp, frames, pb.data.as_mut_ref());
         } else {
             stem::image::dicom_planar_cm_to_interleaved_rm(
-                X.asArrayRef<keel::u32>(), rows, cols, spp, frames, pb.data.as_mut_ref());
+                X.span<keel::u32>(), rows, cols, spp, frames, pb.data.as_mut_ref());
         }
     } else {
         pb.sample_format = keel::dicom::SampleFormat::U16;
@@ -446,7 +447,7 @@ keel::dicom::PixelBuffer valueToPixelBuffer(const Value &X, keel::u16 requestedB
         pb.data.resize(count * 2u);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         stem::image::dicom_planar_cm_unit_f64_to_interleaved_rm_u16(
-            X.viewDouble(scratch), rows, cols, spp, frames, pb.data.as_mut_ref());
+            coerce::viewDouble(X, scratch), rows, cols, spp, frames, pb.data.as_mut_ref());
     }
 
     return pb;
@@ -487,7 +488,7 @@ void applyMetadataStructToOptions(const Value &metadata,
     if (merged.pixelSpacingRow <= 0.0 && structs::hasField(metadata, "PixelSpacing")) {
         const Value &v = structs::field(metadata, "PixelSpacing");
         if (v.isNumeric() && v.numel() >= 2u) {
-            const auto ps = v.viewDouble(scratch);
+            const auto ps = coerce::viewDouble(v, scratch);
             merged.pixelSpacingRow = ps[0];
             merged.pixelSpacingCol = ps[1];
         }
@@ -497,11 +498,11 @@ void applyMetadataStructToOptions(const Value &metadata,
         merged.hasRescale = true;
         if (structs::hasField(metadata, "RescaleSlope") && structs::field(metadata, "RescaleSlope").isNumeric() &&
             structs::field(metadata, "RescaleSlope").numel() >= 1u) {
-            merged.rescaleSlope = structs::field(metadata, "RescaleSlope").viewDouble(scratch)[0];
+            merged.rescaleSlope = coerce::viewDouble(structs::field(metadata, "RescaleSlope"), scratch)[0];
         }
         if (structs::hasField(metadata, "RescaleIntercept") && structs::field(metadata, "RescaleIntercept").isNumeric() &&
             structs::field(metadata, "RescaleIntercept").numel() >= 1u) {
-            merged.rescaleIntercept = structs::field(metadata, "RescaleIntercept").viewDouble(scratch)[0];
+            merged.rescaleIntercept = coerce::viewDouble(structs::field(metadata, "RescaleIntercept"), scratch)[0];
         }
     }
 
@@ -509,11 +510,11 @@ void applyMetadataStructToOptions(const Value &metadata,
         merged.hasWindow = true;
         if (structs::hasField(metadata, "WindowCenter") && structs::field(metadata, "WindowCenter").isNumeric() &&
             structs::field(metadata, "WindowCenter").numel() >= 1u) {
-            merged.windowCenter = structs::field(metadata, "WindowCenter").viewDouble(scratch)[0];
+            merged.windowCenter = coerce::viewDouble(structs::field(metadata, "WindowCenter"), scratch)[0];
         }
         if (structs::hasField(metadata, "WindowWidth") && structs::field(metadata, "WindowWidth").isNumeric() &&
             structs::field(metadata, "WindowWidth").numel() >= 1u) {
-            merged.windowWidth = structs::field(metadata, "WindowWidth").viewDouble(scratch)[0];
+            merged.windowWidth = coerce::viewDouble(structs::field(metadata, "WindowWidth"), scratch)[0];
         }
     }
 
@@ -539,14 +540,14 @@ void applyMetadataStructToOptions(const Value &metadata,
                 de.vr = keel::dicom::Vr::Ob;
                 de.value.resize(v.numel());
                 if (v.numel() > 0u) {
-                    keel::mem_copy(de.value.data(), v.uint8Data(), v.numel());
+                    keel::mem_copy(de.value.data(), v.data<keel::u8>(), v.numel());
                 }
                 extraElements.push_back(keel::move(de));
             } else if (v.type() == ValueType::INT8) {
                 de.vr = keel::dicom::Vr::Ob;
                 de.value.resize(v.numel());
                 if (v.numel() > 0u) {
-                    keel::mem_copy(de.value.data(), v.int8Data(), v.numel());
+                    keel::mem_copy(de.value.data(), v.data<keel::i8>(), v.numel());
                 }
                 extraElements.push_back(keel::move(de));
             }
@@ -748,7 +749,7 @@ Value sliceDicomFrames(const Value &img, const Value &frameSpec, keel::Allocator
     const keel::usize reqCount = frameSpec.numel();
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto fv = frameSpec.viewDouble(scratch);
+    const auto fv = coerce::viewDouble(frameSpec, scratch);
     const keel::usize badIdx = keel::find_if(fv, [&](keel::f64 v) {
         return !keel::is_finite(v) || v < 1.0 || keel::floor(v) != v
             || keel::as<keel::usize>(v) > totalFrames;
@@ -948,7 +949,7 @@ void dicomwrite(const Value &X, const Value &filename, keel::ArrayRef<Value> opt
                             0, 0, "dicomwrite", "", "numkit:dicomwrite:invalidPixelSpacing");
             }
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto vd = val.viewDouble(scratch);
+            const auto vd = coerce::viewDouble(val, scratch);
             params.pixelSpacingRow = vd[0];
             params.pixelSpacingCol = vd[1];
         } else if (lkey == "rescaleslope") {

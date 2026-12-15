@@ -24,6 +24,7 @@
 
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include "keel/imagefile.h"
 
@@ -55,25 +56,25 @@ ValueType mapSampleType(keel::imagefile::SampleType st) {
 }
 
 keel::u8 *typedBytesMut(Value &out, ValueType vt) {
-    if (vt == ValueType::UINT8)  return out.uint8DataMut();
-    if (vt == ValueType::UINT16) return reinterpret_cast<keel::u8 *>(out.uint16DataMut());
-    if (vt == ValueType::UINT32) return reinterpret_cast<keel::u8 *>(out.uint32DataMut());
-    if (vt == ValueType::INT8)   return reinterpret_cast<keel::u8 *>(out.int8DataMut());
-    if (vt == ValueType::INT16)  return reinterpret_cast<keel::u8 *>(out.int16DataMut());
-    if (vt == ValueType::INT32)  return reinterpret_cast<keel::u8 *>(out.int32DataMut());
-    if (vt == ValueType::SINGLE) return reinterpret_cast<keel::u8 *>(out.singleDataMut());
-    return reinterpret_cast<keel::u8 *>(out.doubleDataMut());
+    if (vt == ValueType::UINT8)  return out.dataMut<keel::u8>();
+    if (vt == ValueType::UINT16) return reinterpret_cast<keel::u8 *>(out.dataMut<keel::u16>());
+    if (vt == ValueType::UINT32) return reinterpret_cast<keel::u8 *>(out.dataMut<keel::u32>());
+    if (vt == ValueType::INT8)   return reinterpret_cast<keel::u8 *>(out.dataMut<keel::i8>());
+    if (vt == ValueType::INT16)  return reinterpret_cast<keel::u8 *>(out.dataMut<keel::i16>());
+    if (vt == ValueType::INT32)  return reinterpret_cast<keel::u8 *>(out.dataMut<keel::i32>());
+    if (vt == ValueType::SINGLE) return reinterpret_cast<keel::u8 *>(out.dataMut<keel::f32>());
+    return reinterpret_cast<keel::u8 *>(out.dataMut<keel::f64>());
 }
 
 const keel::u8 *typedBytesConst(const Value &in, ValueType vt) {
-    if (vt == ValueType::UINT8)  return in.uint8Data();
-    if (vt == ValueType::UINT16) return reinterpret_cast<const keel::u8 *>(in.uint16Data());
-    if (vt == ValueType::UINT32) return reinterpret_cast<const keel::u8 *>(in.uint32Data());
-    if (vt == ValueType::INT8)   return reinterpret_cast<const keel::u8 *>(in.int8Data());
-    if (vt == ValueType::INT16)  return reinterpret_cast<const keel::u8 *>(in.int16Data());
-    if (vt == ValueType::INT32)  return reinterpret_cast<const keel::u8 *>(in.int32Data());
-    if (vt == ValueType::SINGLE) return reinterpret_cast<const keel::u8 *>(in.singleData());
-    return reinterpret_cast<const keel::u8 *>(in.doubleData());
+    if (vt == ValueType::UINT8)  return in.data<keel::u8>();
+    if (vt == ValueType::UINT16) return reinterpret_cast<const keel::u8 *>(in.data<keel::u16>());
+    if (vt == ValueType::UINT32) return reinterpret_cast<const keel::u8 *>(in.data<keel::u32>());
+    if (vt == ValueType::INT8)   return reinterpret_cast<const keel::u8 *>(in.data<keel::i8>());
+    if (vt == ValueType::INT16)  return reinterpret_cast<const keel::u8 *>(in.data<keel::i16>());
+    if (vt == ValueType::INT32)  return reinterpret_cast<const keel::u8 *>(in.data<keel::i32>());
+    if (vt == ValueType::SINGLE) return reinterpret_cast<const keel::u8 *>(in.data<keel::f32>());
+    return reinterpret_cast<const keel::u8 *>(in.data<keel::f64>());
 }
 
 Value keelImageToValue(const keel::imagefile::Image &img, keel::Allocator *mr,
@@ -89,13 +90,13 @@ Value keelImageToValue(const keel::imagefile::Image &img, keel::Allocator *mr,
             stem::image::ga_interleaved_to_rgba_planar_u16(
                 keel::ArrayRef<keel::u16>(
                     reinterpret_cast<const keel::u16 *>(img.pixels.data()), H * W * 2u),
-                H, W, keel::MutArrayRef<keel::u16>(out.uint16DataMut(), total));
+                H, W, keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), total));
             return out;
         }
         Value out = Value::matrix3d(H, W, 4, ValueType::UINT8, mr);
         stem::image::ga_interleaved_to_rgba_planar_u8(
             img.pixels.as_ref(), H, W,
-            keel::MutArrayRef<keel::u8>(out.uint8DataMut(), total));
+            keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), total));
         return out;
     }
 
@@ -121,7 +122,7 @@ Value paletteToValue(const keel::imagefile::Image &img, keel::Allocator *mr,
     const keel::f64 scale = (img.palette_bits == 16) ? (1.0 / 65535.0) : (1.0 / 255.0);
     stem::image::palette_interleaved_to_colmajor(
         img.palette.as_ref(), K, scale,
-        keel::MutArrayRef<keel::f64>(cmap.doubleDataMut(), K * 3u));
+        keel::MutArrayRef<keel::f64>(cmap.dataMut<keel::f64>(), K * 3u));
     return cmap;
 }
 
@@ -180,12 +181,12 @@ PackedImageBuffer packStandardImage(const Value &A, bool allowU16, bool allow4Ch
         out.bytes.resize(nb);
         if (A.type() == ValueType::UINT8) {
             stem::image::planar_to_interleaved_bytes(
-                keel::ArrayRef<keel::u8>(A.uint8Data(), nb),
+                keel::ArrayRef<keel::u8>(A.data<keel::u8>(), nb),
                 H, W, C, 1u, out.bytes.as_mut_ref());
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(nullptr);
             stem::image::planar_f64_to_interleaved_u8_clamp(
-                A.viewDouble(scratch), H, W, C, out.bytes.as_mut_ref());
+                coerce::viewDouble(A, scratch), H, W, C, out.bytes.as_mut_ref());
         }
     }
     return out;
@@ -235,7 +236,7 @@ PackedImageBuffer packTiffImage(const Value &A) {
         out.bytes.resize(H * W * C);
         keel::ArenaTemp scratch = keel::get_scratch(nullptr);
         stem::image::planar_f64_to_interleaved_u8_clamp(
-            A.viewDouble(scratch), H, W, C, out.bytes.as_mut_ref());
+            coerce::viewDouble(A, scratch), H, W, C, out.bytes.as_mut_ref());
     }
     return out;
 }
@@ -373,7 +374,7 @@ keel::String writePngExToBytes(const Value &A, const Value &cmap,
         keel::ArenaTemp scratch = keel::get_scratch(nullptr);
         keel::Array<keel::u16> pal(K * 3u, 0u, scratch.allocator());
         stem::image::colmajor_palette_to_interleaved_u16(
-            cmap.viewDouble(scratch), K, 255.0, pal.as_mut_ref());
+            coerce::viewDouble(cmap, scratch), K, 255.0, pal.as_mut_ref());
 
         PackedImageBuffer packed;
         packed.width = keel::as<keel::u32>(W);
@@ -384,10 +385,10 @@ keel::String writePngExToBytes(const Value &A, const Value &cmap,
 
         if (A.type() == ValueType::UINT8) {
             stem::image::planar_to_interleaved_bytes(
-                A.asArrayRef<keel::u8>(), H, W, 1u, 1u, packed.bytes.as_mut_ref());
+                A.span<keel::u8>(), H, W, 1u, 1u, packed.bytes.as_mut_ref());
         } else {
             keel::Array<keel::u8> idxU8(H * W, 0u, scratch.allocator());
-            keel::transform(A.viewDouble(scratch), [](keel::f64 v) noexcept {
+            keel::transform(coerce::viewDouble(A, scratch), [](keel::f64 v) noexcept {
                 const keel::f64 z = keel::is_finite(v) ? (keel::round(v) - 1.0) : 0.0;
                 return keel::as<keel::u8>(keel::clamp(z, 0.0, 255.0));
             }, idxU8.as_mut_ref());

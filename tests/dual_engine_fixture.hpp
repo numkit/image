@@ -75,7 +75,7 @@ public:
     void expectElem(const Value &val, keel::usize i, double expected)
     {
         if (val.isLogical())
-            EXPECT_DOUBLE_EQ(static_cast<double>(val.logicalData()[i]), expected) << "at index " << i;
+            EXPECT_DOUBLE_EQ(static_cast<double>(val.logicalSpan().data()[i]), expected) << "at index " << i;
         else
             EXPECT_DOUBLE_EQ(doubleElem(val, i), expected) << "at index " << i;
     }
@@ -84,7 +84,7 @@ public:
     {
         if (val.isLogical())
             EXPECT_DOUBLE_EQ(
-                static_cast<double>(val.logicalData()[val.dims().sub2ind(r, c)]), expected)
+                static_cast<double>(val.logicalSpan().data()[val.dims().sub2ind(r, c)]), expected)
                 << "at (" << r << "," << c << ")";
         else
             EXPECT_DOUBLE_EQ(doubleElem(val, r, c), expected) << "at (" << r << "," << c << ")";

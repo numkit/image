@@ -22,6 +22,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::image {
@@ -40,7 +41,7 @@ void to_single01_buf(const Value &A, keel::Array<keel::f32> &out, keel::Allocato
     keel::ArenaTemp tmp = keel::get_scratch(scratch);
     keel::f64 scale = 1.0, offset = 0.0;
     internal::classToUnitScaleOffset(A.type(), scale, offset);
-    stem::image::to_unit_f32(A.viewDouble(tmp), scale, offset, isFloatType(A.type()), out.as_mut_ref());
+    stem::image::to_unit_f32(coerce::viewDouble(A, tmp), scale, offset, isFloatType(A.type()), out.as_mut_ref());
 }
 
 Value cast_back_f32(keel::ArrayRef<keel::f32> buf, const Dims &dims,
@@ -48,12 +49,12 @@ Value cast_back_f32(keel::ArrayRef<keel::f32> buf, const Dims &dims,
 {
     if (origClass == ValueType::SINGLE) {
         Value out = Value::forDimsUninit(dims, ValueType::SINGLE, mr);
-        stem::image::clamp01(buf, keel::MutArrayRef<keel::f32>(out.singleDataMut(), buf.size()));
+        stem::image::clamp01(buf, keel::MutArrayRef<keel::f32>(out.dataMut<keel::f32>(), buf.size()));
         return out;
     }
     if (origClass == ValueType::DOUBLE) {
         Value out = Value::forDimsUninit(dims, ValueType::DOUBLE, mr);
-        stem::image::clamp01_to_f64(buf, keel::MutArrayRef<keel::f64>(out.doubleDataMut(), buf.size()));
+        stem::image::clamp01_to_f64(buf, keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), buf.size()));
         return out;
     }
     Value tmp = fromBuffer(dims, buf, ValueType::SINGLE, mr);
@@ -146,7 +147,7 @@ Value imreducehazeCompute(const Value &I, keel::f64 amount,
                         0, 0, "imreducehaze", "",
                         "numkit:imreducehaze:atmGray");
         atm_override.resize(P);
-        atmospheric_light.copyAsSingle(atm_override.as_mut_ref());
+        coerce::copyAsSingle(atmospheric_light, atm_override.as_mut_ref());
     }
 
     keel::Array<keel::f32> in_buf(scratch.allocator());

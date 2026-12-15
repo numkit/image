@@ -21,6 +21,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 
@@ -39,11 +40,11 @@ keel::f64 sum_squared_error(const Value &A, const Value &B) {
     if (N == 0) return 0.0;
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     if (A.isComplex() || B.isComplex()) {
-        return keel::vmath::sum_sq_diff(A.viewComplex(scratch).data(),
-                                        B.viewComplex(scratch).data(), N);
+        return keel::vmath::sum_sq_diff(coerce::viewComplex(A, scratch).data(),
+                                        coerce::viewComplex(B, scratch).data(), N);
     }
-    return keel::vmath::sum_sq_diff(A.viewDouble(scratch).data(),
-                                    B.viewDouble(scratch).data(), N);
+    return keel::vmath::sum_sq_diff(coerce::viewDouble(A, scratch).data(),
+                                    coerce::viewDouble(B, scratch).data(), N);
 }
 
 void checkImmseArgs(const Value &A, const Value &B) {
@@ -92,7 +93,7 @@ void checkCorr2Args(const Value &A, const Value &B) {
 
 keel::Array<keel::f64> promote_msssim_buf(const Value &V, keel::Allocator *alloc) {
     const keel::usize n = V.numel();
-    keel::Array<keel::f64> out = V.toDoubleArray(alloc);
+    keel::Array<keel::f64> out = coerce::toDoubleArray(V, alloc);
     if (V.type() == ValueType::INT16) {
         const keel::f64 bias = 32768.0;
         keel::vmath::broadcast_2d_colmajor<keel::f64>(
@@ -140,7 +141,7 @@ MultiSsimOpts parseMultiSsimOpts(keel::StringRef fn, keel::ArrayRef<Value> opts,
                 argcheck::expectedReal(val, valPos, "NumScales", fn),
                 valPos, "NumScales", fn);
         } else if (key.equals_ignore_ascii_case("scaleweights")) {
-            parsed.scale_weights = val.toDoubleArray(mr);
+            parsed.scale_weights = coerce::toDoubleArray(val, mr);
         } else if (key.equals_ignore_ascii_case("sigma")) {
             parsed.sigma = val.toScalar();
         } else if (key.equals_ignore_ascii_case("dynamicrange")) {
@@ -198,7 +199,7 @@ void psnrCompute(const Value &A, const Value &B, const Value &peakval,
 
     if (outs.size() >= 2u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto bv = B.viewDouble(scratch);
+        const auto bv = coerce::viewDouble(B, scratch);
         const keel::f64 refPow = keel::vmath::dot(bv.data(), bv.data(), n) / keel::f64(n);
         keel::f64 snr = 0.0;
         if (mse == 0.0) {
@@ -241,7 +242,7 @@ void ssimCompute(const Value &A, const Value &B, keel::ArrayRef<Value> opts,
                 throw Error("ssim: Exponents must be a 3-element non-negative numeric vector",
                             0, 0, "ssim", "", "numkit:ssim:exponents");
             keel::ArenaTemp sc = keel::get_scratch(mr);
-            const auto ev = val.viewDouble(sc);
+            const auto ev = coerce::viewDouble(val, sc);
             if (!keel::all_of(ev, [](keel::f64 x) noexcept { return keel::is_finite(x) && x >= 0.0; }))
                 throw Error("ssim: Exponents must be non-negative and finite",
                             0, 0, "ssim", "", "numkit:ssim:exponents");
@@ -253,7 +254,7 @@ void ssimCompute(const Value &A, const Value &B, keel::ArrayRef<Value> opts,
                 throw Error("ssim: RegularizationConstants must be a 3-element non-negative numeric vector",
                             0, 0, "ssim", "", "numkit:ssim:regConst");
             keel::ArenaTemp sc = keel::get_scratch(mr);
-            const auto rv = val.viewDouble(sc);
+            const auto rv = coerce::viewDouble(val, sc);
             if (!keel::all_of(rv, [](keel::f64 x) noexcept { return keel::is_finite(x) && x >= 0.0; }))
                 throw Error("ssim: RegularizationConstants must be non-negative and finite",
                             0, 0, "ssim", "", "numkit:ssim:regConst");
@@ -287,7 +288,7 @@ void ssimCompute(const Value &A, const Value &B, keel::ArrayRef<Value> opts,
     const bool wantMap = outs.size() >= 2u;
     Value mapDbl = wantMap ? Value::forDimsUninit(A.dims(), ValueType::DOUBLE, mr) : Value();
     keel::MutVolRef<keel::f64> mapRef = wantMap
-        ? keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(mapDbl.doubleDataMut(), A.numel()), H, W, D)
+        ? keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(mapDbl.dataMut<keel::f64>(), A.numel()), H, W, D)
         : keel::MutVolRef<keel::f64>();
 
     const auto res = stem::image::ssim_nd(
@@ -302,7 +303,7 @@ void ssimCompute(const Value &A, const Value &B, keel::ArrayRef<Value> opts,
         if (outClass == ValueType::DOUBLE) {
             outs[1] = keel::move(mapDbl);
         } else {
-            outs[1] = fromBuffer(A.dims(), mapDbl.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+            outs[1] = fromBuffer(A.dims(), mapDbl.span<keel::f64>(), ValueType::SINGLE, mr);
         }
     }
 }
@@ -360,7 +361,7 @@ Value multissimCompute(const Value &A, const Value &Iref,
     auto toF32Buf = [&](const Value &V) {
         keel::Array<keel::f32> out(V.numel(), 0.0f, scratch.allocator());
         const keel::f32 bias = (V.type() == ValueType::INT16) ? 32768.0f : 0.0f;
-        keel::transform(V.viewDouble(scratch),
+        keel::transform(coerce::viewDouble(V, scratch),
                         [bias](keel::f64 v) noexcept { return keel::as<keel::f32>(v) + bias; },
                         out.as_mut_ref());
         return out;
@@ -462,20 +463,20 @@ void ssim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts,
 Value mean2(const Value &I, keel::Allocator *mr) {
     if (I.numel() == 0) return Value::scalar(keel::kNaN, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return Value::scalar(stem::image::mean2(I.viewDouble(scratch)), mr);
+    return Value::scalar(stem::image::mean2(coerce::viewDouble(I, scratch)), mr);
 }
 
 Value std2(const Value &I, keel::Allocator *mr) {
     if (I.numel() == 0) return Value::scalar(keel::kNaN, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return Value::scalar(stem::image::std2(I.viewDouble(scratch)), mr);
+    return Value::scalar(stem::image::std2(coerce::viewDouble(I, scratch)), mr);
 }
 
 Value corr2(const Value &A, const Value &B, keel::Allocator *mr) {
     checkCorr2Args(A, B);
     if (A.numel() == 0) return Value::scalar(keel::kNaN, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return Value::scalar(stem::image::corr2(A.viewDouble(scratch), B.viewDouble(scratch)), mr);
+    return Value::scalar(stem::image::corr2(coerce::viewDouble(A, scratch), coerce::viewDouble(B, scratch)), mr);
 }
 
 void multissim(const Value &A, const Value &ref, keel::ArrayRef<Value> opts,

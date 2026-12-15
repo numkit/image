@@ -26,6 +26,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include <keel/tuple.h>
 
@@ -53,11 +54,11 @@ Value unitBufferToImageClass(const Dims &dims, keel::ArrayRef<keel::f64> unit,
     Value out = Value::forDimsUninit(dims, t, mr);
     if (n == 0u) return out;
     if (t == ValueType::UINT8) {
-        stem::image::unit_f64_to_u8(unit, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), n));
+        stem::image::unit_f64_to_u8(unit, keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), n));
     } else if (t == ValueType::UINT16) {
-        stem::image::unit_f64_to_u16(unit, keel::MutArrayRef<keel::u16>(out.uint16DataMut(), n));
+        stem::image::unit_f64_to_u16(unit, keel::MutArrayRef<keel::u16>(out.dataMut<keel::u16>(), n));
     } else {
-        stem::image::unit_f64_to_i16(unit, keel::MutArrayRef<keel::i16>(out.int16DataMut(), n));
+        stem::image::unit_f64_to_i16(unit, keel::MutArrayRef<keel::i16>(out.dataMut<keel::i16>(), n));
     }
     return out;
 }
@@ -120,13 +121,13 @@ Value graysliceQuantize(const Value &I, keel::ArrayRef<keel::f64> thresh,
     Value out = allocSameShape(I, outT, mr);
     if (N == 0u) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto ivs = I.viewDouble(scratch);
+    const auto ivs = coerce::viewDouble(I, scratch);
     if (outT == ValueType::UINT8) {
         stem::image::grayslice_quantize_u8(
-            ivs, thresh, keel::MutArrayRef<keel::u8>(out.uint8DataMut(), N));
+            ivs, thresh, keel::MutArrayRef<keel::u8>(out.dataMut<keel::u8>(), N));
     } else {
         stem::image::grayslice_quantize_f64(
-            ivs, thresh, keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
+            ivs, thresh, keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), N));
     }
     return out;
 }
@@ -149,9 +150,9 @@ imhistCore(const Value &I, const Value &nOpt, keel::Allocator *mr)
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const bool isZeroBased = isIntegerType(I.type());
         keel::discard(stem::image::imhist_indexed(
-            I.viewDouble(scratch), isZeroBased, K,
-            keel::MutArrayRef<keel::f64>(c.doubleDataMut(), K),
-            keel::MutArrayRef<keel::f64>(x.doubleDataMut(), K)));
+            coerce::viewDouble(I, scratch), isZeroBased, K,
+            keel::MutArrayRef<keel::f64>(c.dataMut<keel::f64>(), K),
+            keel::MutArrayRef<keel::f64>(x.dataMut<keel::f64>(), K)));
         return keel::make_tuple(keel::move(c), keel::move(x));
     }
 
@@ -179,9 +180,9 @@ imhistCore(const Value &I, const Value &nOpt, keel::Allocator *mr)
         hi = 1.0;
     }
     stem::image::imhist_unit(
-        keel::ArrayRef<keel::f64>(Iu.doubleData(), I.numel()), n, lo, hi,
-        keel::MutArrayRef<keel::f64>(c.doubleDataMut(), nu),
-        keel::MutArrayRef<keel::f64>(x.doubleDataMut(), nu));
+        keel::ArrayRef<keel::f64>(Iu.data<keel::f64>(), I.numel()), n, lo, hi,
+        keel::MutArrayRef<keel::f64>(c.dataMut<keel::f64>(), nu),
+        keel::MutArrayRef<keel::f64>(x.dataMut<keel::f64>(), nu));
     return keel::make_tuple(keel::move(c), keel::move(x));
 }
 
@@ -203,12 +204,12 @@ Value stretchlimCore(const Value &I, keel::f64 low_tol, keel::f64 high_tol,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
-    const keel::ArrayRef<keel::f64> unit(Iu.doubleData(), plane * channels);
+    const keel::ArrayRef<keel::f64> unit(Iu.data<keel::f64>(), plane * channels);
 
     Value out = Value::matrix(2, channels, ValueType::DOUBLE, mr);
     keel::discard(stem::image::stretchlim_unit(
         keel::VolRef<keel::f64>(unit, plane, 1u, channels), nbins, low_tol, high_tol,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 2 * channels),
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), 2 * channels),
         scratch.allocator()));
     return out;
 }
@@ -220,7 +221,7 @@ void parseAdjustBounds(const Value &v, keel::usize channels, keel::f64 lo[3], ke
         throw Error(keel::format("{}: intensity bounds must be real numeric", fn),
                     0, 0, fn, "", keel::format("numkit:{}:{}", fn, errSuffix));
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-    const auto vv = v.viewDouble(scratch);
+    const auto vv = coerce::viewDouble(v, scratch);
     if (v.numel() == 2u) {
         if (!keel::is_finite(vv[0]) || !keel::is_finite(vv[1]) ||
             vv[0] < 0.0 || vv[0] > 1.0 || vv[1] < 0.0 || vv[1] > 1.0 ||
@@ -270,7 +271,7 @@ Value imadjustCore(const Value &I, const Value &lowHighIn, const Value &lowHighO
 
     if (lowHighIn.isUnset()) {
         Value lim = stretchlimCore(I, 0.01, 0.99, isRgb3d, mr);
-        const keel::f64 *ld = lim.doubleData();
+        const keel::f64 *ld = lim.data<keel::f64>();
         if (isRgb3d && lim.dims().cols() == 3u) {
             lo_in[0] = ld[0]; hi_in[0] = ld[1];
             lo_in[1] = ld[2]; hi_in[1] = ld[3];
@@ -298,7 +299,7 @@ Value imadjustCore(const Value &I, const Value &lowHighIn, const Value &lowHighO
             keel::fill_n(gam, channels, g);
         } else if (channels == 3u && gammaVal.numel() == 3u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto gv = gammaVal.viewDouble(scratch);
+            const auto gv = coerce::viewDouble(gammaVal, scratch);
             static constexpr keel::StaticArray<keel::usize, 3> kCh{0u, 1u, 2u};
             keel::for_each(keel::ArrayRef<keel::usize>(kCh.data(), 3u), [&](keel::usize c) {
                 if (!keel::is_finite(gv[c]) || gv[c] <= 0.0)
@@ -323,7 +324,7 @@ Value imadjustCore(const Value &I, const Value &lowHighIn, const Value &lowHighO
     keel::for_each(keel::ArrayRef<keel::usize>(kCh.data(), channels), [&](keel::usize ch) {
         const keel::usize off = ch * plane;
         keel::discard(stem::image::imadjust_unit(
-            {Iu.doubleData() + off, plane}, lo_in[ch], hi_in[ch], lo_out[ch], hi_out[ch], gam[ch],
+            {Iu.data<keel::f64>() + off, plane}, lo_in[ch], hi_in[ch], lo_out[ch], hi_out[ch], gam[ch],
             keel::MutArrayRef<keel::f64>(out_u.data() + off, plane)));
     });
     return unitBufferToImageClass(I.dims(), out_u.as_ref(), I.type(), mr);
@@ -340,8 +341,8 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
     internal::requireImageClass(I, "imadjust", "I", 1, internal::ImgClasses::FloatInt);
     if (keel::is_nan(low_in) || keel::is_nan(high_in)) {
         Value lim = stretchlimCore(I, 0.01, 0.99, true, mr);
-        if (keel::is_nan(low_in))  low_in  = lim.doubleData()[0];
-        if (keel::is_nan(high_in)) high_in = lim.doubleData()[1];
+        if (keel::is_nan(low_in))  low_in  = lim.data<keel::f64>()[0];
+        if (keel::is_nan(high_in)) high_in = lim.data<keel::f64>()[1];
     }
 
     const keel::usize N = I.numel();
@@ -350,7 +351,7 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
-    keel::discard(stem::image::imadjust_unit({Iu.doubleData(), N}, low_in, high_in, low_out, high_out, gamma,
+    keel::discard(stem::image::imadjust_unit({Iu.data<keel::f64>(), N}, low_in, high_in, low_out, high_out, gamma,
                                      out_u.as_mut_ref()));
     return unitBufferToImageClass(I.dims(), out_u.as_ref(), I.type(), mr);
 }
@@ -381,7 +382,7 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
         if (!arg2.isNumeric() || arg2.isComplex() || arg2.numel() < 2u)
             throw Error("histeq: hgram must be a non-negative real vector of length >= 2",
                         0, 0, "histeq", "", "numkit:histeq:hgram");
-        const auto hv = arg2.viewDouble(scratch);
+        const auto hv = coerce::viewDouble(arg2, scratch);
         hgramBuf.resize(hv.size(), 0.0);
         keel::copy_n(hv.data(), hv.size(), hgramBuf.data());
     } else if (!arg2.dims().is3D() && arg2.dims().cols() == 3u) {
@@ -389,7 +390,7 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
         if (!arg2.isNumeric() || arg2.isComplex() || K < 1u)
             throw Error("histeq: colormap must be a Kx3 real numeric matrix with values in [0, 1]",
                         0, 0, "histeq", "", "numkit:histeq:badMap");
-        const auto mv = arg2.viewDouble(scratch);
+        const auto mv = coerce::viewDouble(arg2, scratch);
         keel::Array<keel::f64> oldY(K, 0.0, scratch.allocator());
         for (keel::usize k = 0u; k < K; ++k) {
             const keel::f64 r = mv[k];
@@ -410,7 +411,7 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
                 (arg3.dims().rows() != 1u && arg3.dims().cols() != 1u) || arg3.numel() < 2u)
                 throw Error("histeq: hgram must be a vector of length >= 2",
                             0, 0, "histeq", "", "numkit:histeq:hgram");
-            const auto hv = arg3.viewDouble(scratch);
+            const auto hv = coerce::viewDouble(arg3, scratch);
             keel::f64 hsum = 0.0;
             hgramBuf.resize(hv.size(), 0.0);
             for (keel::usize i = 0u; i < hv.size(); ++i) {
@@ -429,7 +430,7 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
 
         const ValueType it = I.type();
         const bool isZeroBased = (it == ValueType::UINT8 || it == ValueType::UINT16 || it == ValueType::LOGICAL);
-        const auto iv = I.viewDouble(scratch);
+        const auto iv = coerce::viewDouble(I, scratch);
         keel::Array<keel::f64> pixY(N, 0.0, scratch.allocator());
         for (keel::usize i = 0u; i < N; ++i) {
             const keel::f64 raw = iv[i];
@@ -447,7 +448,7 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
 
         keel::Array<keel::f64> eqPix(N, 0.0, scratch.allocator());
         Value T = Value::matrix(1u, keel::as<keel::usize>(cmapNpts), ValueType::DOUBLE, mr);
-        keel::MutArrayRef<keel::f64> tMutRef(T.doubleDataMut(), keel::as<keel::usize>(cmapNpts));
+        keel::MutArrayRef<keel::f64> tMutRef(T.dataMut<keel::f64>(), keel::as<keel::usize>(cmapNpts));
         const auto err = stem::image::histeq_match_hgram(
             pixY.as_ref(), hgramBuf.as_ref(), cmapNpts,
             eqPix.as_mut_ref(), tMutRef, scratch.allocator());
@@ -456,7 +457,7 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
                         0, 0, "histeq", "", "numkit:histeq:hgram");
 
         Value newmap = Value::matrix(K, 3u, ValueType::DOUBLE, mr);
-        keel::f64 *nm = newmap.doubleDataMut();
+        keel::f64 *nm = newmap.dataMut<keel::f64>();
         const keel::f64 denomNpts = keel::as<keel::f64>(cmapNpts - 1);
         for (keel::usize k = 0u; k < K; ++k) {
             const keel::i32 lvl = (cmapNpts > 1)
@@ -485,8 +486,8 @@ histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
     Value T = Value::matrix(1u, keel::as<keel::usize>(npts), ValueType::DOUBLE, mr);
     const auto err = stem::image::histeq_match_hgram(
-        {Iu.doubleData(), N}, hgramBuf.as_ref(), npts, out_u.as_mut_ref(),
-        keel::MutArrayRef<keel::f64>(T.doubleDataMut(), keel::as<keel::usize>(npts)),
+        {Iu.data<keel::f64>(), N}, hgramBuf.as_ref(), npts, out_u.as_mut_ref(),
+        keel::MutArrayRef<keel::f64>(T.dataMut<keel::f64>(), keel::as<keel::usize>(npts)),
         scratch.allocator());
     if (err.is_err())
         throw Error("histeq: hgram must be finite, non-negative, and have positive sum",
@@ -518,7 +519,7 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
     classRange(outType, classLo, classHi);
 
     keel::ArenaTemp arena = keel::get_scratch(mr);
-    const keel::MatRef<keel::f64> src = I.viewMatDouble(arena);
+    const keel::MatRef<keel::f64> src = coerce::viewMatDouble(I, arena);
     keel::Array<keel::f64> outImg(H * W, 0.0, arena.allocator());
 
     stem::image::ClaheOptions claheOpts{};
@@ -541,14 +542,14 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
         Value result = Value::matrix(H, W, ValueType::LOGICAL, mr);
         stem::image::threshold_ge_u8(
             outImg.as_ref(), 0.5,
-            keel::MutArrayRef<keel::u8>(result.logicalDataMut(), H * W));
+            keel::MutArrayRef<keel::u8>(result.logicalSpanMut().data(), H * W));
         return result;
     }
     if (outType == ValueType::CHAR) {
         Value result = Value::matrix(H, W, ValueType::CHAR, mr);
         stem::image::clamp_round_to_char(
             outImg.as_ref(), classLo, classHi,
-            keel::MutArrayRef<char>(result.charDataMut(), H * W));
+            keel::MutArrayRef<char>(result.dataMut<char>(), H * W));
         return result;
     }
     return fromBuffer(Dims{H, W}, outImg.as_ref(), outType, mr);
@@ -563,7 +564,7 @@ otsuthreshCore(const Value &counts_v, keel::Allocator *mr)
 {
     const keel::usize L = counts_v.numel();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto c = counts_v.viewDouble(scratch);
+    const auto c = coerce::viewDouble(counts_v, scratch);
     const auto r = stem::image::otsu_threshold(c, scratch.allocator());
     if (r.is_err())
         throw Error("otsuthresh: histogram counts must be finite and non-negative",
@@ -594,7 +595,7 @@ multithreshCore(const Value &I, keel::i32 N, keel::Allocator *mr)
     const bool isInt = (ty == ValueType::LOGICAL || intBitWidth(ty) == 8u || intBitWidth(ty) == 16u);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto raw = I.viewDouble(scratch);
+    const auto raw = coerce::viewDouble(I, scratch);
 
     keel::Array<keel::f64> t_buf(keel::as<keel::usize>(N), 0.0, scratch.allocator());
     const auto em_res = stem::image::multithresh_otsu(
@@ -613,8 +614,8 @@ Value imbinarizeScalarCore(const Value &I, keel::f64 thresh, keel::Allocator *mr
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
     stem::image::binarize_scalar_gt(
-        keel::ArrayRef<keel::f64>(Iu.doubleData(), N), thresh,
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N));
+        keel::ArrayRef<keel::f64>(Iu.data<keel::f64>(), N), thresh,
+        keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N));
     return out;
 }
 
@@ -630,8 +631,8 @@ Value imbinarizeMatCore(const Value &I, const Value &T, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
     stem::image::binarize_array_gt(
-        keel::ArrayRef<keel::f64>(Iu.doubleData(), N), T.viewDouble(scratch),
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N));
+        keel::ArrayRef<keel::f64>(Iu.data<keel::f64>(), N), coerce::viewDouble(T, scratch),
+        keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N));
     return out;
 }
 
@@ -642,15 +643,15 @@ Value imquantizeCore(const Value &I, const Value &levels, keel::Allocator *mr)
     const keel::usize Lcount = levels.numel();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> lv(Lcount, 0.0, scratch.allocator());
-    levels.copyAsDouble(lv.as_mut_ref());
+    coerce::copyAsDouble(levels, lv.as_mut_ref());
     keel::sort(lv.begin(), lv.end());
 
     const keel::usize N = I.numel();
     Value out = allocSameShape(I, ValueType::DOUBLE, mr);
     if (N == 0u) return out;
     stem::image::imquantize_levels(
-        I.viewDouble(scratch), lv.as_ref(),
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), N));
+        coerce::viewDouble(I, scratch), lv.as_ref(),
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), N));
     return out;
 }
 
@@ -705,10 +706,10 @@ Value imhistmatchCore(const Value &I, const Value &ref, keel::i32 nbins,
         const keel::usize iOff = ch * iPlane;
         const keel::usize rOff = rRgb ? (ch * rPlane) : 0u;
         keel::MutArrayRef<keel::f64> hgRef = hgramOut
-            ? keel::MutArrayRef<keel::f64>(hg.doubleDataMut() + ch * nbU, nbU)
+            ? keel::MutArrayRef<keel::f64>(hg.dataMut<keel::f64>() + ch * nbU, nbU)
             : keel::MutArrayRef<keel::f64>{};
         keel::discard(stem::image::imhistmatch_unit(
-            {Iu.doubleData() + iOff, iPlane}, {refU.doubleData() + rOff, rPlane},
+            {Iu.data<keel::f64>() + iOff, iPlane}, {refU.data<keel::f64>() + rOff, rPlane},
             npts, nbins,
             keel::MutArrayRef<keel::f64>(out_u.data() + iOff, iPlane),
             hgRef, scratch.allocator()));
@@ -742,9 +743,9 @@ Value adaptthreshCore(const Value &I, keel::f64 sensitivity,
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value Iu = detail::im2double(I, scratch.allocator());
     const auto err = stem::image::adaptthresh_nd(
-        keel::VolRef<keel::f64>({Iu.doubleData(), H * W * P}, H, W, P),
+        keel::VolRef<keel::f64>({Iu.data<keel::f64>(), H * W * P}, H, W, P),
         sensitivity, nh_r, nh_c, nh_p, stat, darkForeground,
-        keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(T.doubleDataMut(), H * W * P), H, W, P),
+        keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(T.dataMut<keel::f64>(), H * W * P), H, W, P),
         scratch.allocator());
     if (err.is_err())
         throw Error("adaptthresh: invalid parameters", 0, 0, "adaptthresh", "", "numkit:adaptthresh:param");
@@ -779,7 +780,7 @@ Value imflatfieldCore(const Value &I, keel::f64 sigma_r, keel::f64 sigma_c,
     const Value Iu = detail::im2double(I, scratch.allocator());
 
     keel::Array<keel::u8> mask_u8 = (mask.numel() > 0u)
-        ? mask.toLogicalArray(scratch.allocator())
+        ? coerce::toLogicalArray(mask, scratch.allocator())
         : keel::Array<keel::u8>(scratch.allocator());
     const keel::MatRef<keel::u8> mask_ref = mask_u8.empty()
                                                 ? keel::MatRef<keel::u8>{}
@@ -787,7 +788,7 @@ Value imflatfieldCore(const Value &I, keel::f64 sigma_r, keel::f64 sigma_c,
 
     keel::Array<keel::f64> out_u(N, 0.0, scratch.allocator());
     const auto err = stem::image::flatfield_2d_ex(
-        keel::VolRef<keel::f64>({Iu.doubleData(), N}, H, W, pages),
+        keel::VolRef<keel::f64>({Iu.data<keel::f64>(), N}, H, W, pages),
         sigma_r, sigma_c, fsize_r, fsize_c, mask_ref,
         keel::MutVolRef<keel::f64>(out_u.as_mut_ref(), H, W, pages), scratch.allocator());
     if (err.is_err())
@@ -821,8 +822,8 @@ Value wcodematCore(const Value &X, keel::i32 nb, keel::StringRef opt, keel::i32 
     if (N == 0u) return out;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto xv = X.viewDouble(scratch);
-    keel::MutArrayRef<keel::f64> od_ref(out.doubleDataMut(), N);
+    const auto xv = coerce::viewDouble(X, scratch);
+    keel::MutArrayRef<keel::f64> od_ref(out.dataMut<keel::f64>(), N);
     keel::discard(stem::image::wcodemat(
         keel::VolRef<keel::f64>(xv, H, W, P), nb, mode, absol != 0,
         keel::MutVolRef<keel::f64>(od_ref, H, W, P)));
@@ -839,7 +840,7 @@ Value entropyCore(const Value &I, keel::i32 nbins, keel::Allocator *mr)
     Value Iu = isLogical ? I : detail::im2uint8(I, mr);
     auto [counts, _bins] = imhistCore(Iu, Value::scalar(keel::as<keel::f64>(nbins)), mr);
     const keel::f64 h = stem::image::shannon_entropy(
-        keel::ArrayRef<keel::f64>(counts.doubleData(), keel::as<keel::usize>(nbins)));
+        keel::ArrayRef<keel::f64>(counts.data<keel::f64>(), keel::as<keel::usize>(nbins)));
     return Value::scalar(h, mr);
 }
 
@@ -960,7 +961,7 @@ Value stretchlim(const Value &I, const Value &tol, keel::Allocator *mr)
             hi = 1.0 - lo;
         } else if (tol.numel() == 2u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto tv = tol.viewDouble(scratch);
+            const auto tv = coerce::viewDouble(tol, scratch);
             lo = tv[0];
             hi = tv[1];
         } else {
@@ -1001,7 +1002,7 @@ Value adapthisteq(const Value &I, keel::ArrayRef<Value> optsArgs, keel::Allocato
                 throw Error("adapthisteq: NumTiles must be a 2-element numeric vector",
                             0, 0, "adapthisteq", "", "numkit:adapthisteq:badNumTiles");
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto vv = v.viewDouble(scratch);
+            const auto vv = coerce::viewDouble(v, scratch);
             opts.numTilesR = keel::as<keel::i32>(vv[0]);
             opts.numTilesC = keel::as<keel::i32>(vv[1]);
         } else if (key.equals_ignore_ascii_case("ClipLimit")) {
@@ -1068,13 +1069,13 @@ Value adaptthresh(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *m
                     nh_r = nh_c = nh_p = s;
                 } else if (v.numel() == 2u) {
                     keel::ArenaTemp scratch = keel::get_scratch(mr);
-                    const auto vv = v.viewDouble(scratch);
+                    const auto vv = coerce::viewDouble(v, scratch);
                     nh_r = parseOddPosInt(vv[0], "NeighborhoodSize", "adaptthresh");
                     nh_c = parseOddPosInt(vv[1], "NeighborhoodSize", "adaptthresh");
                     nh_p = 1;
                 } else if (v.numel() == 3u) {
                     keel::ArenaTemp scratch = keel::get_scratch(mr);
-                    const auto vv = v.viewDouble(scratch);
+                    const auto vv = coerce::viewDouble(v, scratch);
                     nh_r = parseOddPosInt(vv[0], "NeighborhoodSize", "adaptthresh");
                     nh_c = parseOddPosInt(vv[1], "NeighborhoodSize", "adaptthresh");
                     nh_p = parseOddPosInt(vv[2], "NeighborhoodSize", "adaptthresh");
@@ -1123,7 +1124,7 @@ Value imflatfield(const Value &I, const Value &sigmaVal, keel::ArrayRef<Value> o
         sr = sc = sigmaVal.toScalar();
     } else if (sigmaVal.numel() == 2u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto sv = sigmaVal.viewDouble(scratch);
+        const auto sv = coerce::viewDouble(sigmaVal, scratch);
         sr = sv[0];
         sc = sv[1];
     } else {
@@ -1152,7 +1153,7 @@ Value imflatfield(const Value &I, const Value &sigmaVal, keel::ArrayRef<Value> o
                 fs_r = fs_c = parseOddPosInt(v.toScalar(), "FilterSize", "imflatfield");
             } else if (v.numel() == 2u) {
                 keel::ArenaTemp scratch = keel::get_scratch(mr);
-                const auto vv = v.viewDouble(scratch);
+                const auto vv = coerce::viewDouble(v, scratch);
                 fs_r = parseOddPosInt(vv[0], "FilterSize", "imflatfield");
                 fs_c = parseOddPosInt(vv[1], "FilterSize", "imflatfield");
             } else {
@@ -1179,7 +1180,7 @@ Value grayslice(const Value &I, const Value &n, keel::Allocator *mr)
     }
     if (n.numel() > 1u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        return graysliceLevelsCore(I, n.viewDouble(scratch), mr);
+        return graysliceLevelsCore(I, coerce::viewDouble(n, scratch), mr);
     }
     throw Error("grayslice: N must be scalar >= 1 or a vector",
                 0, 0, "grayslice", "", "numkit:grayslice:nargin");
@@ -1316,9 +1317,9 @@ void imquantize(const Value &A, const Value &levels, const Value &values,
             throw Error("imquantize: values must have numel(levels)+1 elements",
                         0, 0, "imquantize", "", "numkit:imquantize:values");
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto valRef = values.viewDouble(scratch);
+        const auto valRef = coerce::viewDouble(values, scratch);
         keel::Array<keel::f64> qbuf(idx.numel(), 0.0, scratch.allocator());
-        keel::transform(idx.asArrayRef<keel::f64>(), [&](keel::f64 iv) noexcept {
+        keel::transform(idx.span<keel::f64>(), [&](keel::f64 iv) noexcept {
             return valRef[keel::as<keel::usize>(iv) - 1u];
         }, qbuf.as_mut_ref());
         Value quant = fromBuffer(idx.dims(), qbuf.as_ref(), values.type(), mr);

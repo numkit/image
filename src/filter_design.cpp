@@ -18,6 +18,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::image {
@@ -36,7 +37,7 @@ Size3 parseHsize(const Value &hsize)
     }
     if (hsize.numel() == 3) {
         keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-        const auto v = hsize.viewDouble(scratch);
+        const auto v = coerce::viewDouble(hsize, scratch);
         return {keel::as<keel::usize>(v[0]), keel::as<keel::usize>(v[1]), keel::as<keel::usize>(v[2])};
     }
     throw Error("fspecial3: hsize must be scalar or 3-element vector",
@@ -52,7 +53,7 @@ Sig3 parseSigma3(const Value &sig, keel::f64 defv = 1.0)
     }
     if (sig.numel() == 3) {
         keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-        const auto v = sig.viewDouble(scratch);
+        const auto v = coerce::viewDouble(sig, scratch);
         return {v[0], v[1], v[2]};
     }
     throw Error("fspecial3: sigma must be scalar or 3-element vector",
@@ -68,7 +69,7 @@ Sig3 parseSemiaxes(const Value &v, keel::f64 defv = 5.0)
     }
     if (v.numel() == 3) {
         keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-        const auto sv = v.viewDouble(scratch);
+        const auto sv = coerce::viewDouble(v, scratch);
         return {sv[0], sv[1], sv[2]};
     }
     throw Error("fspecial3: semiaxes must be a scalar or 3-element vector",
@@ -87,7 +88,7 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
         const Size3 s = parseHsize(a1);
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
         keel::discard(stem::image::fspecial3_average(
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), s.H * s.W * s.P),
                                        s.H, s.W, s.P)));
         return out;
     }
@@ -97,7 +98,7 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
         keel::discard(stem::image::fspecial3_gaussian(
             sg.sx, sg.sy, sg.sz,
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), s.H * s.W * s.P),
                                        s.H, s.W, s.P)));
         return out;
     }
@@ -112,7 +113,7 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
             return Value::matrix3d(0, 0, 0, ValueType::DOUBLE, mr);
         }
         Value out = Value::matrix3d(k3_res->height, k3_res->width, k3_res->depth, ValueType::DOUBLE, mr);
-        keel::copy_n(k3_res->data.data(), k3_res->data.size(), out.doubleDataMut());
+        keel::copy_n(k3_res->data.data(), k3_res->data.size(), out.dataMut<keel::f64>());
         return out;
     }
     if (typeStr == "laplacian") {
@@ -129,7 +130,7 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
                         0, 0, "fspecial3", "", "numkit:fspecial3:BadGamma");
         Value out = Value::matrix3d(3, 3, 3, ValueType::DOUBLE, mr);
         keel::discard(stem::image::fspecial3_laplacian(
-            g1, g2, keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u)));
+            g1, g2, keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), 27u), 3u, 3u, 3u)));
         return out;
     }
     if (typeStr == "log") {
@@ -139,7 +140,7 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
         Value out = Value::matrix3d(s.H, s.W, s.P, ValueType::DOUBLE, mr);
         keel::discard(stem::image::fspecial3_log(
             sg.sx, sg.sy, sg.sz,
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), s.H * s.W * s.P),
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), s.H * s.W * s.P),
                                        s.H, s.W, s.P),
             scratch.allocator()));
         return out;
@@ -157,7 +158,7 @@ Value fspecial3(const Value &type, const Value &a1, const Value &a2, keel::Alloc
         Value out = Value::matrix3d(3, 3, 3, ValueType::DOUBLE, mr);
         keel::discard(stem::image::fspecial3_gradient(
             typeStr == "sobel", axis,
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), 27u), 3u, 3u, 3u)));
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), 27u), 3u, 3u, 3u)));
         return out;
     }
     throw Error(keel::format("fspecial3: unsupported type '{}'", typeStr),
@@ -177,8 +178,8 @@ Value gabor(keel::ArrayRef<Value> opts, keel::Allocator *mr)
                     0, 0, "gabor", "", "numkit:gabor:orientation");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto wlArr = wlVal.viewDouble(scratch);
-    const auto oriArr = oriVal.viewDouble(scratch);
+    const auto wlArr = coerce::viewDouble(wlVal, scratch);
+    const auto oriArr = coerce::viewDouble(oriVal, scratch);
     if (!keel::all_of(wlArr, [](keel::f64 w) { return keel::is_finite(w) && w >= 2.0; }))
         throw Error("gabor: wavelength values must be finite and >= 2",
                     0, 0, "gabor", "", "numkit:gabor:wavelength");
@@ -280,7 +281,7 @@ void registerGaborClass(PluginContext &ctx)
             Value ker = Value::matrix(sz, sz, ValueType::COMPLEX, a);
             keel::discard(stem::image::gabor_spatial_kernel(
                 wl, ori, sfb, ar,
-                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(ker.complexDataMut(), sz * sz), sz, sz)));
+                keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(ker.dataMut<keel::c64>(), sz * sz), sz, sz)));
             out = keel::move(ker);
             return true;
         }

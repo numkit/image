@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::image {
@@ -85,7 +86,7 @@ Value chromadapt(const Value &A, const Value &illuminant_in,
     const auto cs = parseColorSpace(color_space);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto illRaw = illuminant_in.viewDouble(scratch);
+    const auto illRaw = coerce::viewDouble(illuminant_in, scratch);
     const ValueType ill_t = illuminant_in.type();
     const keel::f64 illScale = (ill_t == ValueType::UINT8)  ? (1.0 / 255.0)
                              : (ill_t == ValueType::UINT16) ? (1.0 / 65535.0)
@@ -99,7 +100,7 @@ Value chromadapt(const Value &A, const Value &illuminant_in,
     const keel::f64 inScale = (origClass == ValueType::UINT8)  ? (1.0 / 255.0)
                             : (origClass == ValueType::UINT16) ? (1.0 / 65535.0)
                                                                : 1.0;
-    const auto aRaw = A.viewDouble(scratch);
+    const auto aRaw = coerce::viewDouble(A, scratch);
     keel::Array<keel::f64> in_buf(3u * npix, 0.0, scratch.allocator());
     if (inScale != 1.0) {
         stem::image::scale_clamp_f64(aRaw, inScale, 0.0, -keel::kInf, keel::kInf, in_buf.as_mut_ref());

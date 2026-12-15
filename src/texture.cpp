@@ -16,6 +16,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 #include "texture_detail.hpp"
 
 namespace numkit::image {
@@ -48,11 +49,11 @@ void graycomatrixCompute(const Value &I, keel::i32 numLevels, keel::ArrayRef<kee
     if (R > 0u && C > 0u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::MutMatRef<keel::f64> siRef = wantSI
-            ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(SI.doubleDataMut(), R * C), R, C)
+            ? keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(SI.dataMut<keel::f64>(), R * C), R, C)
             : keel::MutMatRef<keel::f64>{};
         keel::discard(stem::image::graycomatrix_multi(
-            I.viewMatDouble(scratch), numLevels, offR, offC, gLow, gHigh, symmetric,
-            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(G.doubleDataMut(), nl * nl * noff), nl, nl, noff),
+            coerce::viewMatDouble(I, scratch), numLevels, offR, offC, gLow, gHigh, symmetric,
+            keel::MutVolRef<keel::f64>(keel::MutArrayRef<keel::f64>(G.dataMut<keel::f64>(), nl * nl * noff), nl, nl, noff),
             siRef, scratch.allocator()));
     }
     if (!outs.empty()) outs[0] = keel::move(G);
@@ -117,7 +118,7 @@ Value graycopropsCompute(const Value &G, const Value &p1, const Value &p2, const
     const keel::usize P = d.is3D() ? d.pages() : 1u;
     const keel::usize sliceSz = L * L;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto gRef = G.viewDouble(scratch);
+    const auto gRef = coerce::viewDouble(G, scratch);
 
     Value out = structs::create(mr);
     Value vCon = Value::matrix(1u, P, ValueType::DOUBLE, mr);
@@ -133,10 +134,10 @@ Value graycopropsCompute(const Value &G, const Value &p1, const Value &p2, const
         if (!res.is_ok())
             throw Error("graycoprops: GLCM has zero total mass",
                         0, 0, "graycoprops", "", "numkit:graycoprops:zeroSum");
-        vCon.doubleDataMut()[k] = res->contrast;
-        vCor.doubleDataMut()[k] = res->correlation;
-        vEne.doubleDataMut()[k] = res->energy;
-        vHom.doubleDataMut()[k] = res->homogeneity;
+        vCon.dataMut<keel::f64>()[k] = res->contrast;
+        vCor.dataMut<keel::f64>()[k] = res->correlation;
+        vEne.dataMut<keel::f64>()[k] = res->energy;
+        vHom.dataMut<keel::f64>()[k] = res->homogeneity;
     });
 
     keel::for_each(reqOrder, [&](const keel::String &nm) {
@@ -175,7 +176,7 @@ void graycomatrix(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<
                             0, 0, "graycomatrix", "", "numkit:graycomatrix:badOffset");
             }
             const keel::usize P = v.dims().rows();
-            const auto vd = v.viewDouble(scratch);
+            const auto vd = coerce::viewDouble(v, scratch);
             offR.resize(P);
             offC.resize(P);
             keel::Array<keel::usize> pIdx(P, 0u, scratch.allocator());
@@ -194,7 +195,7 @@ void graycomatrix(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<
                 throw Error("graycomatrix: GrayLimits must be a 2-element numeric vector",
                             0, 0, "graycomatrix", "", "numkit:graycomatrix:badLimits");
             } else {
-                const auto vd = v.viewDouble(scratch);
+                const auto vd = coerce::viewDouble(v, scratch);
                 gLow = vd[0];
                 gHigh = vd[1];
                 limitsSet = true;

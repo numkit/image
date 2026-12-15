@@ -245,7 +245,7 @@ inline Value coerceToLogicalImage(const Value &v,
         return v;
     Value out = Value::forDimsUninit(v.dims(), ValueType::LOGICAL, mr);
     if (v.numel() > 0u)
-        v.copyAsLogicalBytes(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), v.numel()));
+        numkit::coerce::copyAsLogicalBytes(v, keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), v.numel()));
     return out;
 }
 
@@ -264,7 +264,7 @@ inline Value castResultToClass(const Value &result, ValueType target,
     if (target == ValueType::DOUBLE || target == ValueType::SINGLE ||
         target == ValueType::LOGICAL || isStdImageIntClass(target)) {
         auto scratch = keel::get_scratch(mr);
-        return fromBuffer(result.dims(), result.viewDouble(scratch), target, mr);
+        return fromBuffer(result.dims(), numkit::coerce::viewDouble(result, scratch), target, mr);
     }
     return result;
 }

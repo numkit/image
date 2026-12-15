@@ -19,6 +19,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::image {
@@ -100,7 +101,7 @@ Value fsamp2Compute(const Value &HdIn, const Value &f1, const Value &f2,
         if (!sizVal.isNumeric() || sizVal.isComplex() || sizVal.numel() != 2u)
             throw Error("fsamp2: siz must be a 2-element positive integer vector [m n]",
                         0, 0, "fsamp2", "", "numkit:fsamp2:badSiz");
-        const auto sv = sizVal.viewDouble(scratch);
+        const auto sv = coerce::viewDouble(sizVal, scratch);
         const keel::i32 m_i = argcheck::expectedPositiveInteger(sv[0], 4, "siz", "fsamp2");
         const keel::i32 n_i = argcheck::expectedPositiveInteger(sv[1], 4, "siz", "fsamp2");
         const keel::usize mOut = keel::as<keel::usize>(m_i);
@@ -108,18 +109,18 @@ Value fsamp2Compute(const Value &HdIn, const Value &f1, const Value &f2,
 
         Value outC = Value::matrix(mOut, nOut, ValueType::COMPLEX, mr);
         keel::discard(stem::image::fsamp2_grid(
-            f1.viewDouble(scratch), f2.viewDouble(scratch), HdIn.viewComplex(scratch),
+            coerce::viewDouble(f1, scratch), coerce::viewDouble(f2, scratch), coerce::viewComplex(HdIn, scratch),
             mOut, nOut,
-            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(outC.complexDataMut(), mOut * nOut), mOut, nOut),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(outC.dataMut<keel::c64>(), mOut * nOut), mOut, nOut),
             scratch.allocator()));
-        const auto cbuf = keel::ArrayRef<keel::c64>(outC.complexData(), mOut * nOut);
+        const auto cbuf = keel::ArrayRef<keel::c64>(outC.data<keel::c64>(), mOut * nOut);
         const bool isRealOut = keel::all_of(cbuf, [](keel::c64 z) {
             return keel::abs(z.imag()) <= 1e-12;
         });
         if (!isRealOut) return outC;
         Value outR = Value::matrix(mOut, nOut, ValueType::DOUBLE, mr);
         keel::transform(cbuf, [](keel::c64 z) { return z.real(); },
-                        keel::MutArrayRef<keel::f64>(outR.doubleDataMut(), mOut * nOut));
+                        keel::MutArrayRef<keel::f64>(outR.dataMut<keel::f64>(), mOut * nOut));
         return outR;
     }
 
@@ -134,16 +135,16 @@ Value fsamp2Compute(const Value &HdIn, const Value &f1, const Value &f2,
     if (Hd0.isComplex()) {
         Value out = Value::matrix(H, W, ValueType::COMPLEX, mr);
         keel::discard(stem::image::fsamp2(
-            Hd0.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), H * W), H, W),
+            coerce::viewMatComplex(Hd0, scratch),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), H * W), H, W),
             scratch.allocator()));
         return out;
     }
 
     Value out = Value::matrix(H, W, ValueType::DOUBLE, mr);
     keel::discard(stem::image::fsamp2(
-        Hd0.viewMatDouble(scratch),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), H * W), H, W),
+        coerce::viewMatDouble(Hd0, scratch),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), H * W), H, W),
         scratch.allocator()));
     return internal::castResultToClass(
         out,
@@ -155,8 +156,8 @@ Value ftrans2Compute(const Value &b_in, const Value &t_in, keel::Allocator *mr)
 {
     checkFtrans2Len(b_in);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto b = b_in.viewDouble(scratch);
-    const auto t = t_in.isEmpty() ? keel::ArrayRef<keel::f64>{} : t_in.viewDouble(scratch);
+    const auto b = coerce::viewDouble(b_in, scratch);
+    const auto t = t_in.isEmpty() ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(t_in, scratch);
     const keel::i32 errKind = stem::image::validate_ftrans2_inputs(b, t);
     if (errKind == 1)
         throw Error("ftrans2: b must have at least one nonzero element",
@@ -193,9 +194,9 @@ Value fwind1Compute(const Value &Hd, const Value &win1, const Value &win2,
     if (anyComplex) {
         Value out = Value::matrix(m_out, n_out, ValueType::COMPLEX, mr);
         const auto st = stem::image::fwind1(
-            Hd.viewMatComplex(scratch), win1.viewComplex(scratch),
-            win2.isEmpty() ? keel::ArrayRef<keel::c64>{} : win2.viewComplex(scratch),
-            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), m_out * n_out), m_out, n_out),
+            coerce::viewMatComplex(Hd, scratch), coerce::viewComplex(win1, scratch),
+            win2.isEmpty() ? keel::ArrayRef<keel::c64>{} : coerce::viewComplex(win2, scratch),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), m_out * n_out), m_out, n_out),
             scratch.allocator());
         if (!st.is_ok())
             throw Error("fwind1: 1-D window must be symmetric",
@@ -205,9 +206,9 @@ Value fwind1Compute(const Value &Hd, const Value &win1, const Value &win2,
 
     Value out = Value::matrix(m_out, n_out, ValueType::DOUBLE, mr);
     const auto st = stem::image::fwind1(
-        Hd.viewMatDouble(scratch), win1.viewDouble(scratch),
-        win2.isEmpty() ? keel::ArrayRef<keel::f64>{} : win2.viewDouble(scratch),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), m_out * n_out), m_out, n_out),
+        coerce::viewMatDouble(Hd, scratch), coerce::viewDouble(win1, scratch),
+        win2.isEmpty() ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(win2, scratch),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), m_out * n_out), m_out, n_out),
         scratch.allocator());
     if (!st.is_ok())
         throw Error("fwind1: 1-D window must be symmetric",
@@ -230,18 +231,18 @@ Value fwind2Compute(const Value &Hd, const Value &W, keel::Allocator *mr)
     if (anyComplex) {
         Value out = Value::matrix(mw, nw, ValueType::COMPLEX, mr);
         keel::discard(stem::image::fwind2(
-            Hd.viewMatComplex(scratch),
-            W.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.complexDataMut(), mw * nw), mw, nw),
+            coerce::viewMatComplex(Hd, scratch),
+            coerce::viewMatComplex(W, scratch),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), mw * nw), mw, nw),
             scratch.allocator()));
         return out;
     }
 
     Value out = Value::matrix(mw, nw, ValueType::DOUBLE, mr);
     keel::discard(stem::image::fwind2(
-        Hd.viewMatDouble(scratch),
-        W.viewMatDouble(scratch),
-        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.doubleDataMut(), mw * nw), mw, nw),
+        coerce::viewMatDouble(Hd, scratch),
+        coerce::viewMatDouble(W, scratch),
+        keel::MutMatRef<keel::f64>(keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), mw * nw), mw, nw),
         scratch.allocator()));
     if (Hd.type() == ValueType::SINGLE || W.type() == ValueType::SINGLE)
         return internal::castResultToClass(out, ValueType::SINGLE, mr);

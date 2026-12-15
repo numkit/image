@@ -15,6 +15,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 
@@ -79,7 +80,7 @@ Value demosaic(const Value &I, const Value &sensorAlignmentArg,
 
     const keel::usize npix = M * N;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto mosaic = I.viewDouble(scratch);
+    auto mosaic = coerce::viewDouble(I, scratch);
 
     keel::Array<keel::f64> rgb_planar(3u * npix, 0.0, scratch.allocator());
     keel::MutArrayRef<keel::f64> r_ch(rgb_planar.data(), npix);

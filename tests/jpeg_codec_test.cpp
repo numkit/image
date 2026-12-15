@@ -18,7 +18,7 @@ TEST(JpegCodecTest, Gray8RoundTripAndPeek) {
     Value orig = Value::matrix(H, W, ValueType::UINT8);
     for (keel::usize y = 0; y < H; ++y) {
         for (keel::usize x = 0; x < W; ++x) {
-            orig.uint8DataMut()[x * H + y] = static_cast<keel::u8>((x * 16 + y * 8) % 256);
+            orig.dataMut<keel::u8>()[x * H + y] = static_cast<keel::u8>((x * 16 + y * 8) % 256);
         }
     }
 
@@ -49,7 +49,7 @@ TEST(JpegCodecTest, Rgb8RoundTripAndQualityLevels) {
     const keel::usize H = 24, W = 32;
     Value rgb = Value::matrix3d(H, W, 3, ValueType::UINT8);
     for (keel::usize i = 0; i < H * W * 3; ++i) {
-        rgb.uint8DataMut()[i] = static_cast<keel::u8>((i * 19) % 256);
+        rgb.dataMut<keel::u8>()[i] = static_cast<keel::u8>((i * 19) % 256);
     }
 
     // High quality (90) vs Low quality (30)
@@ -126,7 +126,7 @@ TEST(JpegCodecTest, RestartIntervalDriAndRstMarkers) {
     // Verify non-zero decoded pixel intensity
     double sum = 0;
     for (keel::usize i = 0; i < v.numel(); ++i) {
-        sum += v.uint8Data()[i];
+        sum += v.data<keel::u8>()[i];
     }
     EXPECT_GT(sum / v.numel(), 1.0);
 }

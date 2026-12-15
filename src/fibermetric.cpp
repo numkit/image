@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::image {
 
@@ -65,13 +66,13 @@ Value fibermetricCompute(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
     const keel::usize N = H * W * D;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto in_buf = I.viewDouble(scratch);
+    const auto in_buf = coerce::viewDouble(I, scratch);
 
     const ValueType outClass = (I.type() == ValueType::DOUBLE) ? ValueType::DOUBLE : ValueType::SINGLE;
     if (outClass == ValueType::DOUBLE) {
         Value out = is3d ? Value::matrix3d(H, W, D, ValueType::DOUBLE, mr)
                          : Value::matrix(H, W, ValueType::DOUBLE, mr);
-        keel::MutArrayRef<keel::f64> od(out.doubleDataMut(), N);
+        keel::MutArrayRef<keel::f64> od(out.dataMut<keel::f64>(), N);
         if (is3d) {
             keel::discard(stem::image::fibermetric_3d(
                 keel::VolRef<keel::f64>(in_buf, H, W, D), thickness, c,
@@ -110,7 +111,7 @@ Value fibermetric(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *m
     keel::Array<keel::f64> thickness(mr);
     if (const Value *t = ap.consumePositionalNonText()) {
         if (!t->isEmpty()) {
-            thickness = t->toDoubleArray(mr);
+            thickness = coerce::toDoubleArray(*t, mr);
         }
     }
 

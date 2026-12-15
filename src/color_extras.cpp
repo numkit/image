@@ -23,6 +23,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/transform.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include <keel/static_array.h>
 
@@ -151,7 +152,7 @@ cmunique_core_idx0(keel::ArrayRef<keel::usize> idx_in, keel::usize H, keel::usiz
         : numkit::fromIndices0Based(Dims(H, W), idx_out.as_ref(), mr);
 
     Value newmap = Value::matrix(nmap2, 3, ValueType::DOUBLE, mr);
-    keel::f64 *np = newmap.doubleDataMut();
+    keel::f64 *np = newmap.dataMut<keel::f64>();
     if (nmap2 > 0) {
         keel::copy_n(cmap_u.r.data(), nmap2, np);
         keel::copy_n(cmap_u.g.data(), nmap2, np + nmap2);
@@ -206,7 +207,7 @@ Value scale_grayscale_image(const Value &I, keel::Allocator *mr)
         : Value::matrix(I.dims().rows(), I.dims().cols(), ValueType::SINGLE, mr);
     if (N == 0u) return out;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    stem::image::scale_f64_to_unit_f32(I.viewDouble(scratch), out.asMutArrayRef<keel::f32>());
+    stem::image::scale_f64_to_unit_f32(coerce::viewDouble(I, scratch), out.spanMut<keel::f32>());
     return out;
 }
 
@@ -222,8 +223,8 @@ void scale_two_grayscale_images(Value &A, Value &B, keel::Allocator *mr)
         : Value::matrix(B.dims().rows(), B.dims().cols(), ValueType::SINGLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     stem::image::scale_two_f64_to_unit_f32(
-        A.viewDouble(scratch), B.viewDouble(scratch),
-        outA.asMutArrayRef<keel::f32>(), outB.asMutArrayRef<keel::f32>());
+        coerce::viewDouble(A, scratch), coerce::viewDouble(B, scratch),
+        outA.spanMut<keel::f32>(), outB.spanMut<keel::f32>());
     A = keel::move(outA);
     B = keel::move(outB);
 }
@@ -250,7 +251,7 @@ void make_similar(Value &A, Value &B, keel::StringRef scaling, keel::Allocator *
         const keel::usize H = Bg.dims().rows();
         const keel::usize W = Bg.dims().cols();
         Value Brep = Value::matrix3d(H, W, 3, ValueType::UINT8, mr);
-        stem::image::replicate_plane_3x_u8(Bg.asArrayRef<keel::u8>(), Brep.asMutArrayRef<keel::u8>());
+        stem::image::replicate_plane_3x_u8(Bg.span<keel::u8>(), Brep.spanMut<keel::u8>());
         B = keel::move(Brep);
         A = detail::im2uint8(A, mr);
     } else {
@@ -259,7 +260,7 @@ void make_similar(Value &A, Value &B, keel::StringRef scaling, keel::Allocator *
         const keel::usize H = Ag.dims().rows();
         const keel::usize W = Ag.dims().cols();
         Value Arep = Value::matrix3d(H, W, 3, ValueType::UINT8, mr);
-        stem::image::replicate_plane_3x_u8(Ag.asArrayRef<keel::u8>(), Arep.asMutArrayRef<keel::u8>());
+        stem::image::replicate_plane_3x_u8(Ag.span<keel::u8>(), Arep.spanMut<keel::u8>());
         A = keel::move(Arep);
         B = detail::im2uint8(B, mr);
     }
@@ -279,7 +280,7 @@ void checkImfuseArgs(keel::StringRef method, keel::StringRef scaling, const Valu
     if (method == "falsecolor" && channels.numel() == 3) {
         keel::ArenaTemp scratch = keel::get_scratch(nullptr);
         keel::StaticArray<keel::i32, 3> ch{};
-        if (!stem::image::parse_imfuse_channels(channels.viewDouble(scratch), ch.as_mut_ref()))
+        if (!stem::image::parse_imfuse_channels(coerce::viewDouble(channels, scratch), ch.as_mut_ref()))
             throw Error("imfuse: ColorChannels values must be 0, 1, or 2",
                         0, 0, "imfuse", "", "numkit:imfuse:channels");
     }
@@ -315,7 +316,7 @@ Value build_named_cmap(stem::image::ColormapKind kind, keel::i32 m, keel::Alloca
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(stem::image::generate_colormap(
         kind,
-        keel::MutMatRef<keel::f64>(out.asMutArrayRef<keel::f64>(), mu, 3u),
+        keel::MutMatRef<keel::f64>(out.spanMut<keel::f64>(), mu, 3u),
         scratch.allocator()));
     return out;
 }
@@ -329,8 +330,8 @@ Value shuffle_cmap_default_seed(const Value &cmap, keel::Allocator *mr)
     keel::Array<keel::f64> uniforms(N, 0.0, scratch.allocator());
     sys::RngContext::fillRes53Seeded(0u, uniforms.as_mut_ref());
     stem::image::permute_cmap_by_uniforms(
-        cmap.asArrayRef<keel::f64>(), N, uniforms.as_ref(),
-        out.asMutArrayRef<keel::f64>(), scratch.allocator());
+        cmap.span<keel::f64>(), N, uniforms.as_ref(),
+        out.spanMut<keel::f64>(), scratch.allocator());
     return out;
 }
 
@@ -338,7 +339,7 @@ Value greedy_graph_coloring(keel::ArrayRef<keel::i32> labs, keel::usize H, keel:
                             const Value &cmap, keel::Allocator *mr)
 {
     const keel::usize N = cmap.dims().rows();
-    const keel::f64 *cd = cmap.doubleData();
+    const keel::f64 *cd = cmap.data<keel::f64>();
     auto res = stem::image::greedy_graph_coloring_2d(
         keel::MatRef<keel::i32>(labs, H, W),
         keel::ArrayRef<keel::f64>(cd, N),
@@ -346,7 +347,7 @@ Value greedy_graph_coloring(keel::ArrayRef<keel::i32> labs, keel::usize H, keel:
         keel::ArrayRef<keel::f64>(cd + 2 * N, N), mr);
 
     Value out = Value::matrix(N, 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
+    keel::f64 *od = out.dataMut<keel::f64>();
     if (res.is_ok() && N > 0) {
         keel::copy_n(res->r.data(), N, od);
         keel::copy_n(res->g.data(), N, od + N);
@@ -394,8 +395,8 @@ Value rgb2lightnessCore(const Value &RGB, keel::Allocator *mr)
     const ValueType outT = (RGB.type() == ValueType::DOUBLE) ? ValueType::DOUBLE : ValueType::SINGLE;
     if (H == 0 || W == 0) return Value::matrix(H, W, outT, mr);
     if (lab.type() == ValueType::SINGLE)
-        return fromBuffer(Dims(H, W), lab.asArrayRef<keel::f32>().slice(0u, H * W), outT, mr);
-    return fromBuffer(Dims(H, W), lab.asArrayRef<keel::f64>().slice(0u, H * W), outT, mr);
+        return fromBuffer(Dims(H, W), lab.span<keel::f32>().slice(0u, H * W), outT, mr);
+    return fromBuffer(Dims(H, W), lab.span<keel::f64>().slice(0u, H * W), outT, mr);
 }
 
 keel::Pair<Value, Value>
@@ -418,7 +419,7 @@ rgb2indCore(const Value &RGB, const Value &in2, bool dither, keel::Allocator *mr
     const Value rgbD = (RGB.type() == ValueType::DOUBLE)
         ? RGB
         : detail::im2double(RGB, scratch.allocator());
-    const auto pix = rgbD.viewDouble(scratch);
+    const auto pix = coerce::viewDouble(rgbD, scratch);
 
     if (in2.numel() == 1u) {
         const keel::f64 v = in2.toScalar();
@@ -450,7 +451,7 @@ rgb2indCore(const Value &RGB, const Value &in2, bool dither, keel::Allocator *mr
         const keel::usize K = *res;
         const ValueType idxT = (K <= 256u) ? ValueType::UINT8 : ValueType::UINT16;
         Value outMap = Value::matrix(K, 3u, ValueType::DOUBLE, mr);
-        if (K > 0u) keel::copy_n(mapBuf.data(), 3u * K, outMap.doubleDataMut());
+        if (K > 0u) keel::copy_n(mapBuf.data(), 3u * K, outMap.dataMut<keel::f64>());
         Value outX = (HW == 0u) ? Value::matrix(H, W, idxT, mr)
                                 : fromBuffer(Dims(H, W), out_idx.as_ref(), idxT, mr);
         return {outX, outMap};
@@ -466,7 +467,7 @@ rgb2indCore(const Value &RGB, const Value &in2, bool dither, keel::Allocator *mr
     const ValueType idxT = (K <= 256u) ? ValueType::UINT8 : ValueType::UINT16;
     if (HW == 0u) return {Value::matrix(H, W, idxT, mr), cmapOut};
 
-    const auto cm = cmapD.viewDouble(scratch);
+    const auto cm = coerce::viewDouble(cmapD, scratch);
     keel::Array<keel::u32> out_idx(HW, scratch.allocator());
     if (stem::image::rgb2ind_map(
             pix.slice(0u, HW), pix.slice(HW, HW), pix.slice(2u * HW, HW),
@@ -495,8 +496,8 @@ Value rgbwide2ycbcrCore(const Value &RGB, keel::i32 bits_per_sample, keel::Alloc
 
     Value out = is_image ? Value::matrix3d(H, W, 3, ValueType::UINT16, mr)
                          : Value::matrix(H, 3, ValueType::UINT16, mr);
-    const keel::u16 *src = RGB.uint16Data();
-    keel::u16 *dst = out.uint16DataMut();
+    const keel::u16 *src = RGB.data<keel::u16>();
+    keel::u16 *dst = out.dataMut<keel::u16>();
     const keel::usize n = is_image ? N : H;
     keel::discard(stem::image::rgbwide_to_ycbcr_planar(
         keel::ArrayRef<keel::u16>(src, n),
@@ -521,8 +522,8 @@ cmuniqueXmCore(const Value &X, const Value &MAP, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::usize> idx_in(N, scratch.allocator());
     const bool isInt = (X.type() == ValueType::UINT8 || X.type() == ValueType::UINT16);
-    stem::image::cmunique_prep_indices_0based(X.viewDouble(scratch), isInt, idx_in.as_mut_ref());
-    return cmunique_core_idx0(idx_in.as_ref(), H, W, MAP.viewDouble(scratch), M, mr);
+    stem::image::cmunique_prep_indices_0based(coerce::viewDouble(X, scratch), isInt, idx_in.as_mut_ref());
+    return cmunique_core_idx0(idx_in.as_ref(), H, W, coerce::viewDouble(MAP, scratch), M, mr);
 }
 
 keel::Pair<Value, Value>
@@ -536,7 +537,7 @@ cmuniqueRgbCore(const Value &RGB, keel::Allocator *mr)
     const Value rgbD = cmunique_to_double(RGB, scratch.allocator());
     keel::Array<keel::usize> idx(N, scratch.allocator());
     keel::iota(idx.as_mut_ref(), keel::usize{0u});
-    return cmunique_core_idx0(idx.as_ref(), H, W, rgbD.asArrayRef<keel::f64>(), N, mr);
+    return cmunique_core_idx0(idx.as_ref(), H, W, rgbD.span<keel::f64>(), N, mr);
 }
 
 keel::Pair<Value, Value>
@@ -549,7 +550,7 @@ cmuniqueICore(const Value &I, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value idD = cmunique_to_double(I, scratch.allocator());
     keel::Array<keel::f64> map_in(3 * N, scratch.allocator());
-    stem::image::replicate_gray_to_3planes(idD.asArrayRef<keel::f64>(), map_in.as_mut_ref());
+    stem::image::replicate_gray_to_3planes(idD.span<keel::f64>(), map_in.as_mut_ref());
     keel::Array<keel::usize> idx(N, scratch.allocator());
     keel::iota(idx.as_mut_ref(), keel::usize{0u});
     return cmunique_core_idx0(idx.as_ref(), H, W, map_in.as_ref(), N, mr);
@@ -566,8 +567,8 @@ Value ycbcr2rgbwideCore(const Value &YCBCR, keel::i32 bits_per_sample, keel::All
 
     Value out = is_image ? Value::matrix3d(H, W, 3, ValueType::UINT16, mr)
                          : Value::matrix(H, 3, ValueType::UINT16, mr);
-    const keel::u16 *src = YCBCR.uint16Data();
-    keel::u16 *dst = out.uint16DataMut();
+    const keel::u16 *src = YCBCR.data<keel::u16>();
+    keel::u16 *dst = out.dataMut<keel::u16>();
     keel::discard(stem::image::ycbcr_to_rgbwide_planar(
         keel::ArrayRef<keel::u16>(src, n),
         keel::ArrayRef<keel::u16>(src + n, n),
@@ -593,11 +594,11 @@ Value rgbwide2xyzCore(const Value &RGB, keel::i32 bits_per_sample,
     const keel::usize Np = is_image ? (H * W) : H;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto in = RGB.viewDouble(scratch);
+    const auto in = coerce::viewDouble(RGB, scratch);
 
     Value out = is_image ? Value::matrix3d(H, W, 3, ValueType::DOUBLE, mr)
                          : Value::matrix(H, 3, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
+    keel::f64 *od = out.dataMut<keel::f64>();
     keel::discard(stem::image::rgbwide_to_xyz_planar(
         in.slice(0u, Np), in.slice(Np, Np), in.slice(2u * Np, Np),
         bits_per_sample, cs,
@@ -621,11 +622,11 @@ Value xyz2rgbwideCore(const Value &XYZ, keel::i32 bits_per_sample,
     const keel::usize Np = is_image ? (H * W) : H;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto in = XYZ.viewDouble(scratch);
+    const auto in = coerce::viewDouble(XYZ, scratch);
 
     Value out = is_image ? Value::matrix3d(H, W, 3, ValueType::UINT16, mr)
                          : Value::matrix(H, 3, ValueType::UINT16, mr);
-    keel::u16 *od = out.uint16DataMut();
+    keel::u16 *od = out.dataMut<keel::u16>();
     keel::discard(stem::image::xyz_to_rgbwide_planar(
         in.slice(0u, Np), in.slice(Np, Np), in.slice(2u * Np, Np),
         bits_per_sample, cs,
@@ -673,14 +674,14 @@ Value imfuseCore(const Value &Ain, const Value &Bin,
         keel::StaticArray<keel::i32, 3> ch{2, 1, 2};
         if (channels.numel() == 3) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            keel::discard(stem::image::parse_imfuse_channels(channels.viewDouble(scratch), ch.as_mut_ref()));
+            keel::discard(stem::image::parse_imfuse_channels(coerce::viewDouble(channels, scratch), ch.as_mut_ref()));
         }
         const keel::usize H = A.dims().rows();
         const keel::usize W = A.dims().cols();
         Value R = Value::matrix3d(H, W, 3, ValueType::UINT8, mr);
         stem::image::imfuse_falsecolor_u8(
-            A.asArrayRef<keel::u8>(), B.asArrayRef<keel::u8>(), ch.as_ref(),
-            R.asMutArrayRef<keel::u8>());
+            A.span<keel::u8>(), B.span<keel::u8>(), ch.as_ref(),
+            R.spanMut<keel::u8>());
         return R;
     }
 
@@ -693,7 +694,7 @@ Value imfuseCore(const Value &Ain, const Value &Bin,
             ? Value::matrix(H, W, ValueType::UINT8, mr)
             : Value::matrix3d(H, W, C, ValueType::UINT8, mr);
         stem::image::imfuse_blend_u8(
-            A.asArrayRef<keel::u8>(), B.asArrayRef<keel::u8>(), R.asMutArrayRef<keel::u8>());
+            A.span<keel::u8>(), B.span<keel::u8>(), R.spanMut<keel::u8>());
         return R;
     }
 
@@ -710,7 +711,7 @@ Value imfuseCore(const Value &Ain, const Value &Bin,
         Value diff = Value::matrix(H, W, ValueType::SINGLE, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         stem::image::abs_diff_f64_to_f32(
-            A.viewDouble(scratch), B.viewDouble(scratch), diff.asMutArrayRef<keel::f32>());
+            coerce::viewDouble(A, scratch), coerce::viewDouble(B, scratch), diff.spanMut<keel::f32>());
         diff = scale_grayscale_image(diff, mr);
         return detail::im2uint8(diff, mr);
     }
@@ -721,15 +722,15 @@ Value imfuseCore(const Value &Ain, const Value &Bin,
         const keel::usize W = A.dims().cols();
         const keel::usize C = channels_of(A);
         Value base = Value::matrix(16, 16, ValueType::LOGICAL, mr);
-        stem::image::fill_checkerboard_16x16_u8(keel::MutArrayRef<keel::u8>(base.logicalDataMut(), 256u));
+        stem::image::fill_checkerboard_16x16_u8(keel::MutArrayRef<keel::u8>(base.logicalSpanMut().data(), 256u));
         Value mask = detail::imresize(base, H, W, "nearest", mr);
         Value R = (C == 1)
             ? Value::matrix(H, W, ValueType::UINT8, mr)
             : Value::matrix3d(H, W, C, ValueType::UINT8, mr);
         stem::image::imfuse_select_mask_u8(
-            A.asArrayRef<keel::u8>(), B.asArrayRef<keel::u8>(),
-            keel::ArrayRef<keel::u8>(mask.logicalData(), H * W), H * W, C,
-            R.asMutArrayRef<keel::u8>());
+            A.span<keel::u8>(), B.span<keel::u8>(),
+            keel::ArrayRef<keel::u8>(mask.logicalSpan().data(), H * W), H * W, C,
+            R.spanMut<keel::u8>());
         return R;
     }
 
@@ -743,8 +744,8 @@ Value imfuseCore(const Value &Ain, const Value &Bin,
         ? Value::matrix(H, Wt, ValueType::UINT8, mr)
         : Value::matrix3d(H, Wt, C, ValueType::UINT8, mr);
     stem::image::imfuse_montage_u8(
-        A.asArrayRef<keel::u8>(), WAa, B.asArrayRef<keel::u8>(), WBb, H, C,
-        R.asMutArrayRef<keel::u8>());
+        A.span<keel::u8>(), WAa, B.span<keel::u8>(), WBb, H, C,
+        R.spanMut<keel::u8>());
     return R;
 }
 
@@ -769,7 +770,7 @@ Value tonemapCore(const Value &HDR,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> data(Ntot, 0.0, scratch.allocator());
-    const keel::i32 normRes = stem::image::tonemap_log_normalize(HDR.viewDouble(scratch), data.as_mut_ref());
+    const keel::i32 normRes = stem::image::tonemap_log_normalize(coerce::viewDouble(HDR, scratch), data.as_mut_ref());
     if (normRes < 0)
         throw Error("tonemap: HDR must be non-negative",
                     0, 0, "tonemap", "", "numkit:tonemap:negative");
@@ -792,12 +793,12 @@ Value tonemapCore(const Value &HDR,
     Value RGB = fromBuffer(Dims(H, W, 3u), data.as_ref(), ValueType::DOUBLE, mr);
     Value Lab = detail::rgb2lab(RGB, mr);
     Value Lplane = fromBuffer(
-        Dims(H, W), Lab.asArrayRef<keel::f64>().slice(0u, plane), ValueType::DOUBLE, mr);
-    stem::image::scale_inplace_f64(Lplane.asMutArrayRef<keel::f64>(), 0.01);
+        Dims(H, W), Lab.span<keel::f64>().slice(0u, plane), ValueType::DOUBLE, mr);
+    stem::image::scale_inplace_f64(Lplane.spanMut<keel::f64>(), 0.01);
     Lplane = detail::adapthisteq(Lplane, opts, mr);
     Lplane = detail::imadjust(Lplane, lremap_lo, lremap_hi, 0.0, 1.0, 1.0, mr);
     stem::image::tonemap_recombine_lab(
-        Lplane.viewDouble(scratch), saturation, plane, Lab.asMutArrayRef<keel::f64>());
+        coerce::viewDouble(Lplane, scratch), saturation, plane, Lab.spanMut<keel::f64>());
     Value rgb_out = detail::lab2rgb(Lab, mr);
     return detail::im2uint8(rgb_out, mr);
 }
@@ -875,7 +876,7 @@ Value labeloverlayCore(const Value &A_in, const Value &L_in,
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::i32> labels(plane, 0, scratch.allocator());
     keel::i32 maxLabel = 0;
-    if (!stem::image::extract_nonneg_int_labels(L_in.viewDouble(scratch), labels.as_mut_ref(), maxLabel))
+    if (!stem::image::extract_nonneg_int_labels(coerce::viewDouble(L_in, scratch), labels.as_mut_ref(), maxLabel))
         throw Error("labeloverlay: L must be non-negative integer-valued",
                     0, 0, "labeloverlay", "", "numkit:labeloverlay:badL");
     const keel::i32 totalLabels = maxLabel + 1;
@@ -895,7 +896,7 @@ Value labeloverlayCore(const Value &A_in, const Value &L_in,
                         0, 0, "labeloverlay", "",
                         "numkit:labeloverlay:cmapShape");
         cmap = fromBuffer(
-            Dims(colormap.dims().rows(), 3u), colormap.viewDouble(scratch), ValueType::DOUBLE, mr);
+            Dims(colormap.dims().rows(), 3u), coerce::viewDouble(colormap, scratch), ValueType::DOUBLE, mr);
     }
 
     keel::String ca = lower(color_assignment.empty() ? keel::StringRef("auto")
@@ -919,7 +920,7 @@ Value labeloverlayCore(const Value &A_in, const Value &L_in,
     keel::Array<keel::i32> included(scratch.allocator());
     const keel::ArrayRef<keel::f64> incRef = included_labels.isEmpty()
                                                  ? keel::ArrayRef<keel::f64>{}
-                                                 : included_labels.viewDouble(scratch);
+                                                 : coerce::viewDouble(included_labels, scratch);
     const keel::i32 incRc = stem::image::parse_labeloverlay_included(
         incRef, included_labels.isEmpty(), maxLabel, included);
     if (incRc == 1)
@@ -943,9 +944,9 @@ Value labeloverlayCore(const Value &A_in, const Value &L_in,
                          : detail::im2double(A_in, scratch.allocator());
     Value out = Value::matrix3d(H, W, 3, ValueType::UINT8, mr);
     stem::image::labeloverlay_blend_u8(
-        Au.asArrayRef<keel::f64>(), plane, isRGB, labels.as_ref(),
-        cmap.asArrayRef<keel::f64>(), cmap.dims().rows(), included.as_ref(),
-        alphaVal, out.asMutArrayRef<keel::u8>(), scratch.allocator());
+        Au.span<keel::f64>(), plane, isRGB, labels.as_ref(),
+        cmap.span<keel::f64>(), cmap.dims().rows(), included.as_ref(),
+        alphaVal, out.spanMut<keel::u8>(), scratch.allocator());
     return out;
 }
 
@@ -1082,13 +1083,13 @@ Value imfuse(const Value &A, const Value &B, keel::ArrayRef<Value> opts, keel::A
                 keel::String s = val.toString();
                 channels = Value::matrix(1, 3, ValueType::DOUBLE, mr);
                 if (s.as_ref().equals_ignore_ascii_case("red-cyan")) {
-                    channels.doubleDataMut()[0] = 1;
-                    channels.doubleDataMut()[1] = 2;
-                    channels.doubleDataMut()[2] = 2;
+                    channels.dataMut<keel::f64>()[0] = 1;
+                    channels.dataMut<keel::f64>()[1] = 2;
+                    channels.dataMut<keel::f64>()[2] = 2;
                 } else if (s.as_ref().equals_ignore_ascii_case("green-magenta")) {
-                    channels.doubleDataMut()[0] = 2;
-                    channels.doubleDataMut()[1] = 1;
-                    channels.doubleDataMut()[2] = 2;
+                    channels.dataMut<keel::f64>()[0] = 2;
+                    channels.dataMut<keel::f64>()[1] = 1;
+                    channels.dataMut<keel::f64>()[2] = 2;
                 } else {
                     throw Error(keel::format("imfuse: unknown ColorChannels '{}'", s),
                                 0, 0, "imfuse", "", "numkit:imfuse:channels");
@@ -1118,7 +1119,7 @@ Value tonemap(const Value &HDR, keel::ArrayRef<Value> opts, keel::Allocator *mr)
                 throw Error("tonemap: AdjustLightness must be a 2-element numeric vector [lo hi]",
                             0, 0, "tonemap", "", "numkit:tonemap:adjustLen");
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            const auto vv = v.viewDouble(scratch);
+            const auto vv = coerce::viewDouble(v, scratch);
             lo = vv[0];
             hi = vv[1];
         } else if (nref.equals_ignore_ascii_case("adjustsaturation")) {
@@ -1133,7 +1134,7 @@ Value tonemap(const Value &HDR, keel::ArrayRef<Value> opts, keel::Allocator *mr)
                     vp, "NumberOfTiles", "tonemap");
             } else if (v.numel() == 2) {
                 keel::ArenaTemp scratch = keel::get_scratch(mr);
-                const auto vv = v.viewDouble(scratch);
+                const auto vv = coerce::viewDouble(v, scratch);
                 ntilesR = keel::as<keel::i32>(vv[0]);
                 ntilesC = keel::as<keel::i32>(vv[1]);
             } else {
@@ -1212,7 +1213,7 @@ Value label2rgb(const Value &L, keel::ArrayRef<Value> opts, keel::Allocator *mr)
         }, "badNv", "unpairedNv");
     }
 
-    const auto lv = L.viewDouble(scratch);
+    const auto lv = coerce::viewDouble(L, scratch);
     const keel::f64 maxVal = keel::accumulate(lv, 0.0, [](keel::f64 acc, keel::f64 v) noexcept {
         return (keel::is_finite(v) && v > acc) ? v : acc;
     });
@@ -1247,7 +1248,7 @@ Value label2rgb(const Value &L, keel::ArrayRef<Value> opts, keel::Allocator *mr)
                 throw Error(keel::format("label2rgb: invalid zerocolor string '{}'", zc),
                             0, 0, "label2rgb", "", "numkit:label2rgb:zerocolor");
             bg = Value::matrix(1, 3, ValueType::DOUBLE, mr);
-            keel::f64 *bd = bg.doubleDataMut();
+            keel::f64 *bd = bg.dataMut<keel::f64>();
             bd[0] = rgb[0]; bd[1] = rgb[1]; bd[2] = rgb[2];
         } else {
             internal::requireImageClass(zerocolor, "label2rgb", "zerocolor", 3,
@@ -1260,7 +1261,7 @@ Value label2rgb(const Value &L, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     if (!outputTriplets) return rgbImg;
 
     const keel::usize nPix = L.dims().rows() * L.dims().cols();
-    return fromBuffer(Dims(nPix, 3u), rgbImg.asArrayRef<keel::u8>(), ValueType::UINT8, mr);
+    return fromBuffer(Dims(nPix, 3u), rgbImg.span<keel::u8>(), ValueType::UINT8, mr);
 }
 
 } // namespace numkit::image

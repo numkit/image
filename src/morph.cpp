@@ -23,6 +23,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 #include <stem/image.h>
 
 namespace numkit::image {
@@ -89,7 +90,7 @@ void unpackSEList(const Value &SE, keel::StringRef fn, keel::Array<SEColMajor> &
         s.rows = nhood.dims().rows();
         s.cols = nhood.dims().cols();
         s.pages = nhood.dims().is3D() ? nhood.dims().pages() : 1u;
-        s.mask = nhood.viewLogicalBytes(scratch);
+        s.mask = coerce::viewLogicalBytes(nhood, scratch);
         out.push_back(s);
     };
 
@@ -197,14 +198,14 @@ Value morphStep(const Value &I, const SEColMajor &se, bool fullShape, keel::Allo
         Value out = Value::forDims(outDims, ValueType::LOGICAL, mr);
         const keel::usize inN = I.numel();
         if (useNd) {
-            const keel::VolRef<keel::u8> srcRef(keel::ArrayRef<keel::u8>(I.logicalData(), inN), H, W, D);
-            const keel::MutVolRef<keel::u8> dstRef(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), outN), outH, outW, outD);
+            const keel::VolRef<keel::u8> srcRef(keel::ArrayRef<keel::u8>(I.logicalSpan().data(), inN), H, W, D);
+            const keel::MutVolRef<keel::u8> dstRef(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), outN), outH, outW, outD);
             keel::discard(IsErode
                 ? stem::image::morph_erode_binary_nd(srcRef, seVol, fullShape, dstRef)
                 : stem::image::morph_dilate_binary_nd(srcRef, seVol, fullShape, dstRef));
         } else {
-            const keel::MatRef<keel::u8> srcRef(keel::ArrayRef<keel::u8>(I.logicalData(), inN), H, W);
-            const keel::MutMatRef<keel::u8> dstRef(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), outN), outH, outW);
+            const keel::MatRef<keel::u8> srcRef(keel::ArrayRef<keel::u8>(I.logicalSpan().data(), inN), H, W);
+            const keel::MutMatRef<keel::u8> dstRef(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), outN), outH, outW);
             keel::discard(IsErode
                 ? stem::image::morph_erode_binary(srcRef, seMat, dstRef, scratch.allocator())
                 : stem::image::morph_dilate_binary(srcRef, seMat, dstRef, scratch.allocator()));
@@ -215,14 +216,14 @@ Value morphStep(const Value &I, const SEColMajor &se, bool fullShape, keel::Allo
     if (vt == ValueType::UINT8) {
         Value out = Value::forDims(outDims, ValueType::UINT8, mr);
         if (useNd) {
-            const keel::VolRef<keel::u8> srcRef(I.asArrayRef<keel::u8>(), H, W, D);
-            const keel::MutVolRef<keel::u8> dstRef(out.asMutArrayRef<keel::u8>(), outH, outW, outD);
+            const keel::VolRef<keel::u8> srcRef(I.span<keel::u8>(), H, W, D);
+            const keel::MutVolRef<keel::u8> dstRef(out.spanMut<keel::u8>(), outH, outW, outD);
             keel::discard(IsErode
                 ? stem::image::morph_erode_nd(srcRef, seVol, fullShape, dstRef)
                 : stem::image::morph_dilate_nd(srcRef, seVol, fullShape, dstRef));
         } else {
-            const keel::MatRef<keel::u8> srcRef(I.asArrayRef<keel::u8>(), H, W);
-            const keel::MutMatRef<keel::u8> dstRef(out.asMutArrayRef<keel::u8>(), outH, outW);
+            const keel::MatRef<keel::u8> srcRef(I.span<keel::u8>(), H, W);
+            const keel::MutMatRef<keel::u8> dstRef(out.spanMut<keel::u8>(), outH, outW);
             keel::discard(IsErode
                 ? stem::image::morph_erode(srcRef, seMat, dstRef, scratch.allocator())
                 : stem::image::morph_dilate(srcRef, seMat, dstRef, scratch.allocator()));
@@ -232,13 +233,13 @@ Value morphStep(const Value &I, const SEColMajor &se, bool fullShape, keel::Allo
 
     keel::Array<keel::f64> dstF(outN, scratch.allocator());
     if (useNd) {
-        const keel::VolRef<keel::f64> srcRef(I.viewDouble(scratch), H, W, D);
+        const keel::VolRef<keel::f64> srcRef(coerce::viewDouble(I, scratch), H, W, D);
         const keel::MutVolRef<keel::f64> dstRef(dstF.as_mut_ref(), outH, outW, outD);
         keel::discard(IsErode
             ? stem::image::morph_erode_nd(srcRef, seVol, fullShape, dstRef)
             : stem::image::morph_dilate_nd(srcRef, seVol, fullShape, dstRef));
     } else {
-        const keel::MatRef<keel::f64> srcRef = I.viewMatDouble(scratch);
+        const keel::MatRef<keel::f64> srcRef = coerce::viewMatDouble(I, scratch);
         const keel::MutMatRef<keel::f64> dstRef(dstF.as_mut_ref(), outH, outW);
         keel::discard(IsErode
             ? stem::image::morph_erode(srcRef, seMat, dstRef)
@@ -269,8 +270,8 @@ Value morphOp(const Value &I, const Value &SE, const MorphOpts &mo, keel::String
         Value unp = Value::matrix(M, W, ValueType::LOGICAL, mr);
         if (M > 0u && W > 0u) {
             keel::discard(stem::image::bwunpack_2d(
-                keel::MatRef<keel::u32>(I.asArrayRef<keel::u32>(), pH, W),
-                keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(unp.logicalDataMut(), M * W), M, W)));
+                keel::MatRef<keel::u32>(I.span<keel::u32>(), pH, W),
+                keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(unp.logicalSpanMut().data(), M * W), M, W)));
         }
         keel::for_each(ses, [&](const SEColMajor &se) {
             unp = morphStep<IsErode>(unp, se, mo.fullShape, mr);
@@ -281,8 +282,8 @@ Value morphOp(const Value &I, const Value &SE, const MorphOpts &mo, keel::String
         Value out = Value::matrix(outPH, fW, ValueType::UINT32, mr);
         if (fH > 0u && fW > 0u) {
             keel::discard(stem::image::bwpack_2d(
-                keel::MatRef<keel::u8>(unp.viewLogicalBytes(scratch), fH, fW),
-                keel::MutMatRef<keel::u32>(out.asMutArrayRef<keel::u32>(), outPH, fW)));
+                keel::MatRef<keel::u8>(coerce::viewLogicalBytes(unp, scratch), fH, fW),
+                keel::MutMatRef<keel::u32>(out.spanMut<keel::u32>(), outPH, fW)));
         }
         return out;
     }
@@ -308,7 +309,7 @@ Value tophatSubtract(const Value &lhs, const Value &rhs, keel::Allocator *mr)
     keel::Array<keel::f64> diff(N, scratch.allocator());
     stem::image::imarith_binary(
         stem::image::ArithOp::Subtract,
-        lhs.viewDouble(scratch), rhs.viewDouble(scratch), diff.as_mut_ref());
+        coerce::viewDouble(lhs, scratch), coerce::viewDouble(rhs, scratch), diff.as_mut_ref());
     return fromBuffer(lhs.dims(), diff.as_ref(), lhs.type(), mr);
 }
 
@@ -377,7 +378,7 @@ Value strelCore(keel::StringRef shape, keel::ArrayRef<keel::f64> params,
         const auto &d = arbitraryNhood.dims();
         const keel::usize pages = d.is3D() ? d.pages() : 1u;
         if (d.is3D() && pages > 1u) dimVal = 3.0;
-        nhood = packLogicalNhood(arbitraryNhood.viewLogicalBytes(scratch), d.rows(), d.cols(), pages, mr);
+        nhood = packLogicalNhood(coerce::viewLogicalBytes(arbitraryNhood, scratch), d.rows(), d.cols(), pages, mr);
     }
 
     keel::Allocator *objAlloc = mr ? mr : keel::default_allocator();
@@ -418,12 +419,12 @@ Value imreconstructCore(const Value &marker, const Value &mask, keel::i32 conn, 
     keel::Array<keel::f64> reconF(N, scratch.allocator());
     if (is3d) {
         keel::discard(stem::image::imreconstruct_3d(
-            keel::VolRef<keel::f64>(marker.viewDouble(scratch), H, W, D),
-            keel::VolRef<keel::f64>(mask.viewDouble(scratch), H, W, D), conn,
+            keel::VolRef<keel::f64>(coerce::viewDouble(marker, scratch), H, W, D),
+            keel::VolRef<keel::f64>(coerce::viewDouble(mask, scratch), H, W, D), conn,
             keel::MutVolRef<keel::f64>(reconF.as_mut_ref(), H, W, D), scratch.allocator()));
     } else {
         keel::discard(stem::image::imreconstruct(
-            marker.viewMatDouble(scratch), mask.viewMatDouble(scratch), conn,
+            coerce::viewMatDouble(marker, scratch), coerce::viewMatDouble(mask, scratch), conn,
             keel::MutMatRef<keel::f64>(reconF.as_mut_ref(), H, W), scratch.allocator()));
     }
     return fromBuffer(marker.dims(), reconF.as_ref(), srcT, mr);
@@ -443,13 +444,13 @@ Value imregionalmaxCore(const Value &I, keel::i32 conn, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (is3d) {
         keel::discard(stem::image::imregionalmax_3d(
-            keel::VolRef<keel::f64>(I.viewDouble(scratch), H, W, D), conn,
-            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+            keel::VolRef<keel::f64>(coerce::viewDouble(I, scratch), H, W, D), conn,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
             scratch.allocator()));
     } else {
         keel::discard(stem::image::imregionalmax_2d(
-            I.viewMatDouble(scratch), conn,
-            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
+            coerce::viewMatDouble(I, scratch), conn,
+            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W),
             scratch.allocator()));
     }
     return out;
@@ -469,13 +470,13 @@ Value imregionalminCore(const Value &I, keel::i32 conn, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (is3d) {
         keel::discard(stem::image::imregionalmin_3d(
-            keel::VolRef<keel::f64>(I.viewDouble(scratch), H, W, D), conn,
-            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+            keel::VolRef<keel::f64>(coerce::viewDouble(I, scratch), H, W, D), conn,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
             scratch.allocator()));
     } else {
         keel::discard(stem::image::imregionalmin_2d(
-            I.viewMatDouble(scratch), conn,
-            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
+            coerce::viewMatDouble(I, scratch), conn,
+            keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W),
             scratch.allocator()));
     }
     return out;
@@ -494,8 +495,8 @@ Value imhmaxCore(const Value &I, keel::f64 h, keel::i32 conn, keel::Allocator *m
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
     keel::discard(stem::image::imhmax_2d(
-        I.viewMatDouble(scratch), h, conn,
-        keel::MutMatRef<keel::f64>(J.asMutArrayRef<keel::f64>(), H, W),
+        coerce::viewMatDouble(I, scratch), h, conn,
+        keel::MutMatRef<keel::f64>(J.spanMut<keel::f64>(), H, W),
         scratch.allocator()));
     return internal::castResultToClass(J, I.type(), mr);
 }
@@ -513,8 +514,8 @@ Value imhminCore(const Value &I, keel::f64 h, keel::i32 conn, keel::Allocator *m
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
     keel::discard(stem::image::imhmin_2d(
-        I.viewMatDouble(scratch), h, conn,
-        keel::MutMatRef<keel::f64>(J.asMutArrayRef<keel::f64>(), H, W),
+        coerce::viewMatDouble(I, scratch), h, conn,
+        keel::MutMatRef<keel::f64>(J.spanMut<keel::f64>(), H, W),
         scratch.allocator()));
     return internal::castResultToClass(J, I.type(), mr);
 }
@@ -533,15 +534,15 @@ Value imclearborderCore(const Value &BW, keel::i32 conn, keel::Allocator *mr)
     if (BW.type() == ValueType::LOGICAL) {
         Value out = Value::forDims(BW.dims(), ValueType::LOGICAL, mr);
         keel::discard(stem::image::imclearborder_nd(
-            keel::VolRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W, D), conn,
-            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+            keel::VolRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W, D), conn,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
             scratch.allocator()));
         return out;
     }
 
     keel::Array<keel::f64> dstF(N, 0.0, scratch.allocator());
     keel::discard(stem::image::imclearborder_nd(
-        keel::VolRef<keel::f64>(BW.viewDouble(scratch), H, W, D), conn,
+        keel::VolRef<keel::f64>(coerce::viewDouble(BW, scratch), H, W, D), conn,
         classMinValue(BW.type()),
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D), scratch.allocator()));
     return fromBuffer(BW.dims(), dstF.as_ref(), BW.type(), mr);
@@ -561,15 +562,15 @@ Value imkeepborderCore(const Value &BW, keel::i32 conn, keel::u32 borderMask, ke
     if (BW.type() == ValueType::LOGICAL) {
         Value out = Value::forDims(BW.dims(), ValueType::LOGICAL, mr);
         keel::discard(stem::image::imkeepborder_nd(
-            keel::VolRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W, D), conn, borderMask,
-            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+            keel::VolRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W, D), conn, borderMask,
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
             scratch.allocator()));
         return out;
     }
 
     keel::Array<keel::f64> dstF(N, 0.0, scratch.allocator());
     keel::discard(stem::image::imkeepborder_nd(
-        keel::VolRef<keel::f64>(BW.viewDouble(scratch), H, W, D), conn, borderMask,
+        keel::VolRef<keel::f64>(coerce::viewDouble(BW, scratch), H, W, D), conn, borderMask,
         classMinValue(BW.type()),
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D), scratch.allocator()));
     return fromBuffer(BW.dims(), dstF.as_ref(), BW.type(), mr);
@@ -740,7 +741,7 @@ Value strel(const Value &shape, const Value &p1, const Value &p2, const Value &p
             arbitrary = a;
             return;
         }
-        keel::for_each(a.viewDouble(scratch), [&](keel::f64 v) { params.push_back(v); });
+        keel::for_each(coerce::viewDouble(a, scratch), [&](keel::f64 v) { params.push_back(v); });
     };
     consume(p1);
     consume(p2);
@@ -798,24 +799,24 @@ Value imclose(const Value &A, const Value &se, keel::Allocator *mr)
     if (A.isLogical()) {
         Value out = Value::forDims(A.dims(), ValueType::LOGICAL, mr);
         keel::discard(stem::image::morph_close_binary_nd(
-            keel::VolRef<keel::u8>(keel::ArrayRef<keel::u8>(A.logicalData(), N), H, W, D),
+            keel::VolRef<keel::u8>(keel::ArrayRef<keel::u8>(A.logicalSpan().data(), N), H, W, D),
             seVol,
-            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+            keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
             scratch.allocator()));
         return out;
     }
     if (vt == ValueType::UINT8) {
         Value out = Value::forDims(A.dims(), ValueType::UINT8, mr);
         keel::discard(stem::image::morph_close_nd(
-            keel::VolRef<keel::u8>(A.asArrayRef<keel::u8>(), H, W, D),
+            keel::VolRef<keel::u8>(A.span<keel::u8>(), H, W, D),
             seVol, keel::u8{0},
-            keel::MutVolRef<keel::u8>(out.asMutArrayRef<keel::u8>(), H, W, D),
+            keel::MutVolRef<keel::u8>(out.spanMut<keel::u8>(), H, W, D),
             scratch.allocator()));
         return out;
     }
     keel::Array<keel::f64> dstF(N, scratch.allocator());
     keel::discard(stem::image::morph_close_nd(
-        keel::VolRef<keel::f64>(A.viewDouble(scratch), H, W, D),
+        keel::VolRef<keel::f64>(coerce::viewDouble(A, scratch), H, W, D),
         seVol, classMinValue(vt),
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D),
         scratch.allocator()));
@@ -851,13 +852,13 @@ Value imfill(const Value &BW, const Value &locationsOrHoles, const Value &conn, 
             Value J = Value::forDims(BW.dims(), ValueType::DOUBLE, mr);
             if (is3d) {
                 keel::discard(stem::image::imfill_holes_3d(
-                    keel::VolRef<keel::f64>(BW.viewDouble(scratch), H, W, D), c,
-                    keel::MutVolRef<keel::f64>(J.asMutArrayRef<keel::f64>(), H, W, D),
+                    keel::VolRef<keel::f64>(coerce::viewDouble(BW, scratch), H, W, D), c,
+                    keel::MutVolRef<keel::f64>(J.spanMut<keel::f64>(), H, W, D),
                     scratch.allocator()));
             } else {
                 keel::discard(stem::image::imfill_holes(
-                    BW.viewMatDouble(scratch), c,
-                    keel::MutMatRef<keel::f64>(J.asMutArrayRef<keel::f64>(), H, W),
+                    coerce::viewMatDouble(BW, scratch), c,
+                    keel::MutMatRef<keel::f64>(J.spanMut<keel::f64>(), H, W),
                     scratch.allocator()));
             }
             return internal::castResultToClass(J, BW.type(), mr);
@@ -867,13 +868,13 @@ Value imfill(const Value &BW, const Value &locationsOrHoles, const Value &conn, 
         if (N == 0u) return out;
         if (is3d) {
             keel::discard(stem::image::imfill_holes_3d(
-                keel::VolRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W, D), c,
-                keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+                keel::VolRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W, D), c,
+                keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
                 scratch.allocator()));
         } else {
             keel::discard(stem::image::imfill_holes(
-                keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), c,
-                keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W),
+                keel::MatRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W), c,
+                keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W),
                 scratch.allocator()));
         }
         return out;
@@ -885,7 +886,7 @@ Value imfill(const Value &BW, const Value &locationsOrHoles, const Value &conn, 
 
     Value out = Value::forDims(BW.dims(), ValueType::LOGICAL, mr);
     if (N == 0u) return out;
-    const auto locV = locationsOrHoles.viewDouble(scratch);
+    const auto locV = coerce::viewDouble(locationsOrHoles, scratch);
     const keel::usize lR = locationsOrHoles.dims().rows();
     const keel::usize lC = locationsOrHoles.dims().cols();
     const keel::usize nd = is3d ? 3u : 2u;
@@ -924,9 +925,9 @@ Value imfill(const Value &BW, const Value &locationsOrHoles, const Value &conn, 
     }
 
     keel::discard(stem::image::imfill_seeds(
-        keel::VolRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W, D),
+        keel::VolRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W, D),
         seeds.as_ref(), c,
-        keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, D),
+        keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, D),
         scratch.allocator()));
     return out;
 }
@@ -984,9 +985,9 @@ Value imimposemin(const Value &I, const Value &BW, const Value &conn, keel::Allo
     const bool isFloat = (I.type() == ValueType::DOUBLE || I.type() == ValueType::SINGLE);
     Value J = Value::matrix(H, W, ValueType::DOUBLE, mr);
     keel::discard(stem::image::imimposemin_2d(
-        I.viewMatDouble(scratch),
-        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W), isFloat, c,
-        keel::MutMatRef<keel::f64>(J.asMutArrayRef<keel::f64>(), H, W),
+        coerce::viewMatDouble(I, scratch),
+        keel::MatRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W), isFloat, c,
+        keel::MutMatRef<keel::f64>(J.spanMut<keel::f64>(), H, W),
         scratch.allocator()));
     return internal::castResultToClass(J, I.type(), mr);
 }
@@ -1052,22 +1053,22 @@ Value mmgradm(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (I.type() == ValueType::LOGICAL) {
         Value out = Value::forDims(I.dims(), ValueType::LOGICAL, mr);
-        keel::MutArrayRef<keel::u8> od(out.logicalDataMut(), N);
+        keel::MutArrayRef<keel::u8> od(out.logicalSpanMut().data(), N);
         if (dilEmpty && !eroEmpty) {
-            stem::image::logical_not_u8(eroded.viewLogicalBytes(scratch), od);
+            stem::image::logical_not_u8(coerce::viewLogicalBytes(eroded, scratch), od);
         } else if (!dilEmpty && eroEmpty) {
-            const auto dRef = dilated.viewLogicalBytes(scratch);
+            const auto dRef = coerce::viewLogicalBytes(dilated, scratch);
             keel::copy_n(dRef.data(), keel::min(od.size(), dRef.size()), od.data());
         } else if (!dilEmpty && !eroEmpty) {
             stem::image::logical_and_not_u8(
-                dilated.viewLogicalBytes(scratch), eroded.viewLogicalBytes(scratch), od);
+                coerce::viewLogicalBytes(dilated, scratch), coerce::viewLogicalBytes(eroded, scratch), od);
         }
         return out;
     }
 
     keel::Array<keel::f64> diff(N, 0.0, scratch.allocator());
-    const keel::ArrayRef<keel::f64> dRef = dilEmpty ? keel::ArrayRef<keel::f64>{} : dilated.viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> eRef = eroEmpty ? keel::ArrayRef<keel::f64>{} : eroded.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dRef = dilEmpty ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(dilated, scratch);
+    const keel::ArrayRef<keel::f64> eRef = eroEmpty ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(eroded, scratch);
     stem::image::mmgradm_diff_f64(dRef, eRef, diff.as_mut_ref());
     return fromBuffer(I.dims(), diff.as_ref(), I.type(), mr);
 }
@@ -1086,8 +1087,8 @@ Value bwpack(const Value &BW, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(stem::image::bwpack_2d(
-        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W),
-        keel::MutMatRef<keel::u32>(out.asMutArrayRef<keel::u32>(), outH, W)));
+        keel::MatRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W),
+        keel::MutMatRef<keel::u32>(out.spanMut<keel::u32>(), outH, W)));
     return out;
 }
 
@@ -1110,8 +1111,8 @@ Value bwunpack(const Value &BWP, const Value &MVal, keel::Allocator *mr)
     if (M == 0u || W == 0u) return out;
 
     keel::discard(stem::image::bwunpack_2d(
-        keel::MatRef<keel::u32>(BWP.asArrayRef<keel::u32>(), pH, W),
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), M * W), M, W)));
+        keel::MatRef<keel::u32>(BWP.span<keel::u32>(), pH, W),
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), M * W), M, W)));
     return out;
 }
 
@@ -1132,7 +1133,7 @@ Value bwlookupCore(const Value &BW, const Value &lut, bool allowLogicalOut, keel
                     0, 0, fn, "", keel::format("numkit:{}:lutshape", fn));
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto lutV = lut.viewDouble(scratch);
+    const auto lutV = coerce::viewDouble(lut, scratch);
     ValueType outType = lut.type();
     if (allowLogicalOut) {
         const bool isBinary = lut.isLogical() ||
@@ -1147,7 +1148,7 @@ Value bwlookupCore(const Value &BW, const Value &lut, bool allowLogicalOut, keel
 
     keel::Array<keel::f64> outF(N, scratch.allocator());
     keel::discard(stem::image::bwlookup_nxn(
-        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W),
+        keel::MatRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), H, W),
         lutV, n,
         keel::MutMatRef<keel::f64>(outF.as_mut_ref(), H, W)));
     return fromBuffer(Dims(H, W), outF.as_ref(), outType, mr);
@@ -1179,7 +1180,7 @@ Value makelut(const Value &fun, const Value &nVal, keel::ArrayRef<Value> opts,
     const keel::i32 nq = n * n;
     const keel::usize N = keel::usize{1} << nq;
     Value lut = Value::matrix(N, 1u, ValueType::DOUBLE, mr);
-    keel::f64 *ld = lut.doubleDataMut();
+    keel::f64 *ld = lut.dataMut<keel::f64>();
 
     Value nh = Value::matrix(keel::as<keel::usize>(n), keel::as<keel::usize>(n),
                              ValueType::LOGICAL, mr);
@@ -1188,7 +1189,7 @@ Value makelut(const Value &fun, const Value &nVal, keel::ArrayRef<Value> opts,
     keel::iota(ks.as_mut_ref(), keel::usize{0u});
     keel::for_each(ks.as_ref(), [&](keel::usize k) {
         stem::image::makelut_fill_neighborhood(
-            k, nq, keel::MutArrayRef<keel::u8>(nh.logicalDataMut(), nh.numel()));
+            k, nq, keel::MutArrayRef<keel::u8>(nh.logicalSpanMut().data(), nh.numel()));
         const auto res = ctx->callFunctionHandleWithExtra(fun, nh, opts, 1u);
         if (res.empty() || res[0].numel() != 1u)
             throw Error("makelut: fun must return a scalar",
@@ -1219,8 +1220,8 @@ Value bwmorph3(const Value &V, const Value &operation, keel::ArrayRef<Value> /*o
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(stem::image::bwmorph3_3d(
-        keel::VolRef<keel::u8>(V.viewLogicalBytes(scratch), H, W, P), kOp,
-        keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), H, W, P)));
+        keel::VolRef<keel::u8>(coerce::viewLogicalBytes(V, scratch), H, W, P), kOp,
+        keel::MutVolRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), H, W, P)));
     return out;
 }
 
@@ -1239,15 +1240,15 @@ Value bwhitmiss(const Value &BW, const Value &se1OrInterval, const Value &se2Arg
         se1 = Value::matrix(r, c, ValueType::LOGICAL, mr);
         se2 = Value::matrix(r, c, ValueType::LOGICAL, mr);
         if (ivN > 0u) {
-            const auto ivd = se1OrInterval.viewDouble(scratch);
+            const auto ivd = coerce::viewDouble(se1OrInterval, scratch);
             const keel::f64 posOne = 1.0;
             const keel::f64 negOne = -1.0;
             stem::image::roicolor_values(
                 ivd, keel::ArrayRef<keel::f64>(&posOne, 1u),
-                keel::MutArrayRef<keel::u8>(se1.logicalDataMut(), ivN));
+                keel::MutArrayRef<keel::u8>(se1.logicalSpanMut().data(), ivN));
             stem::image::roicolor_values(
                 ivd, keel::ArrayRef<keel::f64>(&negOne, 1u),
-                keel::MutArrayRef<keel::u8>(se2.logicalDataMut(), ivN));
+                keel::MutArrayRef<keel::u8>(se2.logicalSpanMut().data(), ivN));
         }
     }
 
@@ -1259,11 +1260,11 @@ Value bwhitmiss(const Value &BW, const Value &se1OrInterval, const Value &se2Arg
     Value e1 = imerode(BW, se1, Value(), Value(), Value(), mr);
     Value notBW = Value::matrix(H, W, ValueType::LOGICAL, mr);
     stem::image::logical_not_u8(
-        BW.viewLogicalBytes(scratch), keel::MutArrayRef<keel::u8>(notBW.logicalDataMut(), H * W));
+        coerce::viewLogicalBytes(BW, scratch), keel::MutArrayRef<keel::u8>(notBW.logicalSpanMut().data(), H * W));
     Value e2 = imerode(notBW, se2, Value(), Value(), Value(), mr);
     stem::image::logical_and_u8(
-        e1.viewLogicalBytes(scratch), e2.viewLogicalBytes(scratch),
-        keel::MutArrayRef<keel::u8>(out.logicalDataMut(), H * W));
+        coerce::viewLogicalBytes(e1, scratch), coerce::viewLogicalBytes(e2, scratch),
+        keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), H * W));
     return out;
 }
 
@@ -1290,8 +1291,8 @@ Value bwmorph(const Value &BW, const Value &operation, const Value &nArg, keel::
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(stem::image::bwmorph_2d(
-        keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), R, C), kOp, n,
-        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalDataMut(), N), R, C),
+        keel::MatRef<keel::u8>(coerce::viewLogicalBytes(BW, scratch), R, C), kOp, n,
+        keel::MutMatRef<keel::u8>(keel::MutArrayRef<keel::u8>(out.logicalSpanMut().data(), N), R, C),
         scratch.allocator()));
     return out;
 }
@@ -1343,7 +1344,7 @@ Value bwtraceboundary(const Value &BW, const Value &P, const Value &fstepArg,
 
     const keel::usize M = BW.dims().rows();
     const keel::usize N = BW.dims().cols();
-    const keel::f64 *pd = P.doubleData();
+    const keel::f64 *pd = P.data<keel::f64>();
     const keel::i64 pr = keel::as<keel::i64>(pd[0]) - 1;
     const keel::i64 pc = keel::as<keel::i64>(pd[1]) - 1;
     if (pr < 0 || pc < 0 || keel::as<keel::usize>(pr) >= M || keel::as<keel::usize>(pc) >= N)
@@ -1351,7 +1352,7 @@ Value bwtraceboundary(const Value &BW, const Value &P, const Value &fstepArg,
                     0, 0, "bwtraceboundary", "", "numkit:bwtraceboundary:pbounds");
 
     const keel::usize k = keel::as<keel::usize>(pc) * M + keel::as<keel::usize>(pr);
-    const auto bwU8 = BW.viewLogicalBytes(scratch);
+    const auto bwU8 = coerce::viewLogicalBytes(BW, scratch);
     if (bwU8[k] == 0u)
         throw Error("bwtraceboundary: P must be a foreground pixel",
                     0, 0, "bwtraceboundary", "", "numkit:bwtraceboundary:pfg");
@@ -1371,7 +1372,7 @@ Value bwtraceboundary(const Value &BW, const Value &P, const Value &fstepArg,
     const keel::usize Q = pts.size();
     Value out = Value::matrix(Q, 2u, ValueType::DOUBLE, mr);
     if (Q > 0u)
-        stem::image::unpack_boundary_points_1based(pts.as_ref(), false, out.asMutArrayRef<keel::f64>());
+        stem::image::unpack_boundary_points_1based(pts.as_ref(), false, out.spanMut<keel::f64>());
     return out;
 }
 

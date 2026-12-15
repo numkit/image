@@ -3,6 +3,7 @@
 // Tests for in-tree Deflate, Inflate, Zlib, CRC-32, and Adler-32.
 
 #include <keel/core.h>
+#include <keel/array.h>
 #include <gtest/gtest.h>
 #include "deflate.hpp"
 #include <random>
