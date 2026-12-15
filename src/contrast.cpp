@@ -359,7 +359,7 @@ Value imadjust(const Value &I, keel::f64 low_in, keel::f64 high_in,
 namespace {
 
 keel::Tuple<Value, Value>
-histeqCore(const Value &I, const Value &arg2, keel::Allocator *mr)
+histeqCore(const Value &I, const Value &arg2, const Value &arg3, keel::Allocator *mr)
 {
     internal::requireImageClass(I, "histeq", "I", 1, internal::ImgClasses::FloatInt);
     const keel::i32 npts = (I.type() == ValueType::UINT16 || I.type() == ValueType::INT16) ? 65536 : 256;
@@ -384,8 +384,98 @@ histeqCore(const Value &I, const Value &arg2, keel::Allocator *mr)
         hgramBuf.resize(hv.size(), 0.0);
         keel::copy_n(hv.data(), hv.size(), hgramBuf.data());
     } else if (!arg2.dims().is3D() && arg2.dims().cols() == 3u) {
-        throw Error("histeq: indexed colormap form not implemented in Wave 4B-2a",
-                    0, 0, "histeq", "", "numkit:histeq:cmapNotImpl");
+        const keel::usize K = arg2.dims().rows();
+        if (!arg2.isNumeric() || arg2.isComplex() || K < 1u)
+            throw Error("histeq: colormap must be a Kx3 real numeric matrix with values in [0, 1]",
+                        0, 0, "histeq", "", "numkit:histeq:badMap");
+        const auto mv = arg2.viewDouble(scratch);
+        keel::Array<keel::f64> oldY(K, 0.0, scratch.allocator());
+        for (keel::usize k = 0u; k < K; ++k) {
+            const keel::f64 r = mv[k];
+            const keel::f64 g = mv[k + K];
+            const keel::f64 b = mv[k + 2u * K];
+            if (!keel::is_finite(r) || r < 0.0 || r > 1.0 ||
+                !keel::is_finite(g) || g < 0.0 || g > 1.0 ||
+                !keel::is_finite(b) || b < 0.0 || b > 1.0)
+                throw Error("histeq: colormap entries must be finite in [0, 1]",
+                            0, 0, "histeq", "", "numkit:histeq:badMap");
+            const keel::f64 y = 0.2989360212937755 * r + 0.5870430744511212 * g + 0.1140209042551033 * b;
+            oldY[k] = keel::clamp(y, 0.0, 1.0);
+        }
+
+        const keel::i32 cmapNpts = keel::as<keel::i32>(keel::max<keel::usize>(2u, K));
+        if (!arg3.isUnset() && !arg3.isEmpty()) {
+            if (!arg3.isNumeric() || arg3.isComplex() ||
+                (arg3.dims().rows() != 1u && arg3.dims().cols() != 1u) || arg3.numel() < 2u)
+                throw Error("histeq: hgram must be a vector of length >= 2",
+                            0, 0, "histeq", "", "numkit:histeq:hgram");
+            const auto hv = arg3.viewDouble(scratch);
+            keel::f64 hsum = 0.0;
+            hgramBuf.resize(hv.size(), 0.0);
+            for (keel::usize i = 0u; i < hv.size(); ++i) {
+                if (!keel::is_finite(hv[i]) || hv[i] < 0.0)
+                    throw Error("histeq: hgram must be finite and non-negative",
+                                0, 0, "histeq", "", "numkit:histeq:hgram");
+                hgramBuf[i] = hv[i];
+                hsum += hv[i];
+            }
+            if (!(hsum > 0.0))
+                throw Error("histeq: hgram must have positive sum",
+                            0, 0, "histeq", "", "numkit:histeq:hgram");
+        } else {
+            hgramBuf.resize(keel::as<keel::usize>(cmapNpts), 1.0);
+        }
+
+        const ValueType it = I.type();
+        const bool isZeroBased = (it == ValueType::UINT8 || it == ValueType::UINT16 || it == ValueType::LOGICAL);
+        const auto iv = I.viewDouble(scratch);
+        keel::Array<keel::f64> pixY(N, 0.0, scratch.allocator());
+        for (keel::usize i = 0u; i < N; ++i) {
+            const keel::f64 raw = iv[i];
+            if (keel::is_nan(raw)) {
+                pixY[i] = oldY[0u];
+                continue;
+            }
+            keel::i64 idx = isZeroBased
+                ? keel::as<keel::i64>(keel::floor(raw))
+                : (keel::as<keel::i64>(keel::floor(raw)) - keel::i64{1});
+            if (idx < keel::i64{0}) idx = keel::i64{0};
+            if (idx >= keel::as<keel::i64>(K)) idx = keel::as<keel::i64>(K) - keel::i64{1};
+            pixY[i] = oldY[keel::as<keel::usize>(idx)];
+        }
+
+        keel::Array<keel::f64> eqPix(N, 0.0, scratch.allocator());
+        Value T = Value::matrix(1u, keel::as<keel::usize>(cmapNpts), ValueType::DOUBLE, mr);
+        keel::MutArrayRef<keel::f64> tMutRef(T.doubleDataMut(), keel::as<keel::usize>(cmapNpts));
+        const auto err = stem::image::histeq_match_hgram(
+            pixY.as_ref(), hgramBuf.as_ref(), cmapNpts,
+            eqPix.as_mut_ref(), tMutRef, scratch.allocator());
+        if (err.is_err())
+            throw Error("histeq: hgram must be finite, non-negative, and have positive sum",
+                        0, 0, "histeq", "", "numkit:histeq:hgram");
+
+        Value newmap = Value::matrix(K, 3u, ValueType::DOUBLE, mr);
+        keel::f64 *nm = newmap.doubleDataMut();
+        const keel::f64 denomNpts = keel::as<keel::f64>(cmapNpts - 1);
+        for (keel::usize k = 0u; k < K; ++k) {
+            const keel::i32 lvl = (cmapNpts > 1)
+                ? keel::clamp(keel::as<keel::i32>(keel::floor(oldY[k] * denomNpts)),
+                              keel::i32{0}, cmapNpts - keel::i32{1})
+                : keel::i32{0};
+            const keel::f64 newY = tMutRef[keel::as<keel::usize>(lvl)];
+            if (oldY[k] > 0.0) {
+                const keel::f64 scale = newY / oldY[k];
+                nm[k]          = keel::clamp(mv[k] * scale, 0.0, 1.0);
+                nm[k + K]      = keel::clamp(mv[k + K] * scale, 0.0, 1.0);
+                nm[k + 2u * K] = keel::clamp(mv[k + 2u * K] * scale, 0.0, 1.0);
+            } else {
+                const keel::f64 yClamped = keel::clamp(newY, 0.0, 1.0);
+                nm[k]          = yClamped;
+                nm[k + K]      = yClamped;
+                nm[k + 2u * K] = yClamped;
+            }
+        }
+        return keel::make_tuple(keel::move(newmap), keel::move(T));
     } else {
         throw Error("histeq: invalid second argument", 0, 0, "histeq", "", "numkit:histeq:arg2");
     }
@@ -895,8 +985,7 @@ Value imadjustn(const Value &V, const Value &lowHighIn, const Value &lowHighOut,
 void histeq(const Value &I, const Value &arg2, const Value &arg3,
             keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    keel::unused(arg3);
-    auto [J, T] = histeqCore(I, arg2, mr);
+    auto [J, T] = histeqCore(I, arg2, arg3, mr);
     if (!outs.empty()) outs[0] = keel::move(J);
     if (outs.size() >= 2u) outs[1] = keel::move(T);
 }

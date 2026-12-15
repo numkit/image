@@ -170,22 +170,22 @@ Value illumpca_compute(const Value &A, keel::f64 P, const Value &mask,
         throw Error("illumpca: no pixels selected by Mask",
                     0, 0, "illumpca", "", "numkit:illumpca:emptyMask");
 
-    if (A.type() == ValueType::DOUBLE) {
-        const auto av = A.viewDouble(scratch);
-        const auto res = stem::image::illumpca_planar(
-            av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
+    if (A.type() == ValueType::SINGLE) {
+        const keel::f32 *sp = A.singleData();
+        const auto res = stem::image::illumpca_planar_f32(
+            keel::ArrayRef<keel::f32>(sp, npix),
+            keel::ArrayRef<keel::f32>(sp + npix, npix),
+            keel::ArrayRef<keel::f32>(sp + 2u * npix, npix),
             maskFlat.as_ref(), P, scratch.allocator());
         if (!res.is_ok())
             throw Error("illumpca: image contains Inf or NaN",
                         0, 0, "illumpca", "", "numkit:illumpca:nonfinite");
         return make_row3(*res, mr);
     }
-    const Value aS = detail::im2single(A, scratch.allocator());
-    const keel::f32 *sp = aS.singleData();
-    const auto res = stem::image::illumpca_planar_f32(
-        keel::ArrayRef<keel::f32>(sp, npix),
-        keel::ArrayRef<keel::f32>(sp + npix, npix),
-        keel::ArrayRef<keel::f32>(sp + 2u * npix, npix),
+    const Value aD = detail::im2double(A, scratch.allocator());
+    const auto av = aD.viewDouble(scratch);
+    const auto res = stem::image::illumpca_planar(
+        av.slice(0u, npix), av.slice(npix, npix), av.slice(2u * npix, npix),
         maskFlat.as_ref(), P, scratch.allocator());
     if (!res.is_ok())
         throw Error("illumpca: image contains Inf or NaN",
