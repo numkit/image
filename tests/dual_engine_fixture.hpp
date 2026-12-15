@@ -18,6 +18,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <string>
+#include <numkit/value/subscripts.hpp>
 
 
 namespace m_test {
@@ -76,7 +77,7 @@ public:
         if (val.isLogical())
             EXPECT_DOUBLE_EQ(static_cast<double>(val.logicalData()[i]), expected) << "at index " << i;
         else
-            EXPECT_DOUBLE_EQ(val(i), expected) << "at index " << i;
+            EXPECT_DOUBLE_EQ(doubleElem(val, i), expected) << "at index " << i;
     }
 
     void expectElem2D(const Value &val, keel::usize r, keel::usize c, double expected)
@@ -86,7 +87,7 @@ public:
                 static_cast<double>(val.logicalData()[val.dims().sub2ind(r, c)]), expected)
                 << "at (" << r << "," << c << ")";
         else
-            EXPECT_DOUBLE_EQ(val(r, c), expected) << "at (" << r << "," << c << ")";
+            EXPECT_DOUBLE_EQ(doubleElem(val, r, c), expected) << "at (" << r << "," << c << ")";
     }
 
     keel::usize rows(const Value &v) { return v.dims().rows(); }

@@ -18,6 +18,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <stem/image.h>
 
 namespace numkit::image {
@@ -41,13 +42,13 @@ Dims makeImgDims(keel::usize rows, keel::usize cols, keel::usize pages) noexcept
 Value packLogicalNhood(keel::ArrayRef<keel::u8> maskCol, keel::usize rows, keel::usize cols,
                        keel::usize pages, keel::Allocator *mr)
 {
-    return Value::fromBuffer(makeImgDims(rows, cols, pages), maskCol, ValueType::LOGICAL, mr);
+    return fromBuffer(makeImgDims(rows, cols, pages), maskCol, ValueType::LOGICAL, mr);
 }
 
 Value diamondCross(keel::Allocator *mr)
 {
     static constexpr keel::u8 kPat[9] = {0u, 1u, 0u, 1u, 1u, 1u, 0u, 1u, 0u};
-    return Value::fromBuffer(Dims(3u, 3u), keel::ArrayRef<keel::u8>(kPat, 9u),
+    return fromBuffer(Dims(3u, 3u), keel::ArrayRef<keel::u8>(kPat, 9u),
                              ValueType::LOGICAL, mr);
 }
 
@@ -239,7 +240,7 @@ Value morphStep(const Value &I, const SEColMajor &se, bool fullShape, keel::Allo
             ? stem::image::morph_erode(srcRef, seMat, dstRef)
             : stem::image::morph_dilate(srcRef, seMat, dstRef));
     }
-    return Value::fromBuffer(outDims, dstF.as_ref(), vt, mr);
+    return fromBuffer(outDims, dstF.as_ref(), vt, mr);
 }
 
 template <bool IsErode>
@@ -304,7 +305,7 @@ Value tophatSubtract(const Value &lhs, const Value &rhs, keel::Allocator *mr)
     stem::image::imarith_binary(
         stem::image::ArithOp::Subtract,
         lhs.viewDouble(scratch), rhs.viewDouble(scratch), diff.as_mut_ref());
-    return Value::fromBuffer(lhs.dims(), diff.as_ref(), lhs.type(), mr);
+    return fromBuffer(lhs.dims(), diff.as_ref(), lhs.type(), mr);
 }
 
 Value strelCore(keel::StringRef shape, keel::ArrayRef<keel::f64> params,
@@ -421,7 +422,7 @@ Value imreconstructCore(const Value &marker, const Value &mask, keel::i32 conn, 
             marker.viewMatDouble(scratch), mask.viewMatDouble(scratch), conn,
             keel::MutMatRef<keel::f64>(reconF.as_mut_ref(), H, W), scratch.allocator()));
     }
-    return Value::fromBuffer(marker.dims(), reconF.as_ref(), srcT, mr);
+    return fromBuffer(marker.dims(), reconF.as_ref(), srcT, mr);
 }
 
 Value imregionalmaxCore(const Value &I, keel::i32 conn, keel::Allocator *mr)
@@ -539,7 +540,7 @@ Value imclearborderCore(const Value &BW, keel::i32 conn, keel::Allocator *mr)
         keel::VolRef<keel::f64>(BW.viewDouble(scratch), H, W, D), conn,
         classMinValue(BW.type()),
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D), scratch.allocator()));
-    return Value::fromBuffer(BW.dims(), dstF.as_ref(), BW.type(), mr);
+    return fromBuffer(BW.dims(), dstF.as_ref(), BW.type(), mr);
 }
 
 Value imkeepborderCore(const Value &BW, keel::i32 conn, keel::u32 borderMask, keel::Allocator *mr)
@@ -567,7 +568,7 @@ Value imkeepborderCore(const Value &BW, keel::i32 conn, keel::u32 borderMask, ke
         keel::VolRef<keel::f64>(BW.viewDouble(scratch), H, W, D), conn, borderMask,
         classMinValue(BW.type()),
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D), scratch.allocator()));
-    return Value::fromBuffer(BW.dims(), dstF.as_ref(), BW.type(), mr);
+    return fromBuffer(BW.dims(), dstF.as_ref(), BW.type(), mr);
 }
 
 stem::image::Bwmorph3Op parseBwmorph3Op(const Value &V, keel::StringRef op)
@@ -814,7 +815,7 @@ Value imclose(const Value &A, const Value &se, keel::Allocator *mr)
         seVol, classMinValue(vt),
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D),
         scratch.allocator()));
-    return Value::fromBuffer(A.dims(), dstF.as_ref(), vt, mr);
+    return fromBuffer(A.dims(), dstF.as_ref(), vt, mr);
 }
 
 Value imreconstruct(const Value &marker, const Value &mask, const Value &conn, keel::Allocator *mr)
@@ -1064,7 +1065,7 @@ Value mmgradm(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     const keel::ArrayRef<keel::f64> dRef = dilEmpty ? keel::ArrayRef<keel::f64>{} : dilated.viewDouble(scratch);
     const keel::ArrayRef<keel::f64> eRef = eroEmpty ? keel::ArrayRef<keel::f64>{} : eroded.viewDouble(scratch);
     stem::image::mmgradm_diff_f64(dRef, eRef, diff.as_mut_ref());
-    return Value::fromBuffer(I.dims(), diff.as_ref(), I.type(), mr);
+    return fromBuffer(I.dims(), diff.as_ref(), I.type(), mr);
 }
 
 Value bwpack(const Value &BW, keel::Allocator *mr)
@@ -1145,7 +1146,7 @@ Value bwlookupCore(const Value &BW, const Value &lut, bool allowLogicalOut, keel
         keel::MatRef<keel::u8>(BW.viewLogicalBytes(scratch), H, W),
         lutV, n,
         keel::MutMatRef<keel::f64>(outF.as_mut_ref(), H, W)));
-    return Value::fromBuffer(Dims(H, W), outF.as_ref(), outType, mr);
+    return fromBuffer(Dims(H, W), outF.as_ref(), outType, mr);
 }
 
 } // anonymous

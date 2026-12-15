@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::image {
 
@@ -96,7 +97,7 @@ Value fibermetricCompute(const Value &I, keel::ArrayRef<keel::f64> thickness_in,
             scratch.allocator()));
     }
     Dims outDims = is3d ? Dims{H, W, D} : Dims{H, W};
-    return Value::fromBuffer(outDims, out_buf.as_ref(), ValueType::SINGLE, mr);
+    return fromBuffer(outDims, out_buf.as_ref(), ValueType::SINGLE, mr);
 }
 
 } // namespace

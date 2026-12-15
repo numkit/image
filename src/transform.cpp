@@ -26,6 +26,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/transform.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <keel/arena.h>
 #include <keel/vmath.h>
 
@@ -41,7 +43,7 @@ Value complex_or_real_value(keel::ArrayRef<keel::c64> data, keel::usize H, keel:
         keel::vmath::real(data.data(), out.doubleDataMut(), data.size());
         return out;
     }
-    return Value::fromBuffer(Dims{H, W}, data, ValueType::COMPLEX, mr);
+    return fromBuffer(Dims{H, W}, data, ValueType::COMPLEX, mr);
 }
 
 void checkDctmtxArgs(keel::f64 Nd)
@@ -417,7 +419,7 @@ Value fftconv2Compute(const Value &A, const Value &B, keel::StringRef shape, kee
         keel::MutArrayRef<keel::c64>(FY.complexDataMut(), Np));
 
     Value Yfull = dsp::ifft2(FY, Value(), Value(), Value(), mr);
-    Value Y = Value::transformByElemWidthToDims(
+    Value Y = transformByElemWidthToDims(
         Yfull, Dims{Hf, Wf}, mr, [&](auto src, auto dst) {
             stem::image::crop_4d(src, Hp, Wp, 1u, 1u, 0u, 0u, 0u, Hf, Wf, 1u, dst);
         });
@@ -439,7 +441,7 @@ Value fftconv2Compute(const Value &A, const Value &B, keel::StringRef shape, kee
     }
     if (outH == 0 || outW == 0) return Value::matrix(0, 0, Y.type(), mr);
 
-    return Value::transformByElemWidthToDims(
+    return transformByElemWidthToDims(
         Y, Dims{outH, outW}, mr, [&](auto src, auto dst) {
             stem::image::crop_4d(src, Hf, Wf, 1u, 1u, r0, c0, 0u, outH, outW, 1u, dst);
         });

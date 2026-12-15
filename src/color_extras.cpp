@@ -22,6 +22,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/transform.hpp>
 
 #include <keel/static_array.h>
 
@@ -146,7 +147,7 @@ cmunique_core_idx0(keel::ArrayRef<keel::usize> idx_in, keel::usize H, keel::usiz
     const bool to_uint8 = (max_c <= 256u);
 
     Value Y = to_uint8
-        ? Value::fromBuffer(Dims(H, W), idx_out.as_ref(), ValueType::UINT8, mr)
+        ? fromBuffer(Dims(H, W), idx_out.as_ref(), ValueType::UINT8, mr)
         : numkit::fromIndices0Based(Dims(H, W), idx_out.as_ref(), mr);
 
     Value newmap = Value::matrix(nmap2, 3, ValueType::DOUBLE, mr);
@@ -190,7 +191,7 @@ Value pad_zeros(const Value &I, keel::usize outH, keel::usize outW, keel::Alloca
     const keel::usize C = channels_of(I);
     if (H == outH && W == outW) return I;
     const Dims outDims = (C == 1u) ? Dims(outH, outW) : Dims(outH, outW, C);
-    return Value::transformByElemWidthToDims(I, outDims, mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(I, outDims, mr, [&](auto src, auto dst) {
         stem::image::pad_zeros_3d(src, H, W, C, outH, outW, dst);
     });
 }
@@ -393,8 +394,8 @@ Value rgb2lightnessCore(const Value &RGB, keel::Allocator *mr)
     const ValueType outT = (RGB.type() == ValueType::DOUBLE) ? ValueType::DOUBLE : ValueType::SINGLE;
     if (H == 0 || W == 0) return Value::matrix(H, W, outT, mr);
     if (lab.type() == ValueType::SINGLE)
-        return Value::fromBuffer(Dims(H, W), lab.asArrayRef<keel::f32>().slice(0u, H * W), outT, mr);
-    return Value::fromBuffer(Dims(H, W), lab.asArrayRef<keel::f64>().slice(0u, H * W), outT, mr);
+        return fromBuffer(Dims(H, W), lab.asArrayRef<keel::f32>().slice(0u, H * W), outT, mr);
+    return fromBuffer(Dims(H, W), lab.asArrayRef<keel::f64>().slice(0u, H * W), outT, mr);
 }
 
 keel::Pair<Value, Value>
@@ -451,7 +452,7 @@ rgb2indCore(const Value &RGB, const Value &in2, bool dither, keel::Allocator *mr
         Value outMap = Value::matrix(K, 3u, ValueType::DOUBLE, mr);
         if (K > 0u) keel::copy_n(mapBuf.data(), 3u * K, outMap.doubleDataMut());
         Value outX = (HW == 0u) ? Value::matrix(H, W, idxT, mr)
-                                : Value::fromBuffer(Dims(H, W), out_idx.as_ref(), idxT, mr);
+                                : fromBuffer(Dims(H, W), out_idx.as_ref(), idxT, mr);
         return {outX, outMap};
     }
 
@@ -474,7 +475,7 @@ rgb2indCore(const Value &RGB, const Value &in2, bool dither, keel::Allocator *mr
             dither, out_idx.as_mut_ref(), scratch.allocator()).is_err())
         throw Error("rgb2ind: palette mapping failed", 0, 0, "rgb2ind", "", "numkit:rgb2ind:Map");
 
-    return {Value::fromBuffer(Dims(H, W), out_idx.as_ref(), idxT, mr), cmapOut};
+    return {fromBuffer(Dims(H, W), out_idx.as_ref(), idxT, mr), cmapOut};
 }
 
 keel::Pair<Value, Value>
@@ -782,15 +783,15 @@ Value tonemapCore(const Value &HDR,
     opts.numTilesC = ntilesC;
 
     if (!isRGB) {
-        Value G = Value::fromBuffer(Dims(H, W), data.as_ref(), ValueType::DOUBLE, mr);
+        Value G = fromBuffer(Dims(H, W), data.as_ref(), ValueType::DOUBLE, mr);
         G = detail::adapthisteq(G, opts, mr);
         G = detail::imadjust(G, lremap_lo, lremap_hi, 0.0, 1.0, 1.0, mr);
         return detail::im2uint8(G, mr);
     }
 
-    Value RGB = Value::fromBuffer(Dims(H, W, 3u), data.as_ref(), ValueType::DOUBLE, mr);
+    Value RGB = fromBuffer(Dims(H, W, 3u), data.as_ref(), ValueType::DOUBLE, mr);
     Value Lab = detail::rgb2lab(RGB, mr);
-    Value Lplane = Value::fromBuffer(
+    Value Lplane = fromBuffer(
         Dims(H, W), Lab.asArrayRef<keel::f64>().slice(0u, plane), ValueType::DOUBLE, mr);
     stem::image::scale_inplace_f64(Lplane.asMutArrayRef<keel::f64>(), 0.01);
     Lplane = detail::adapthisteq(Lplane, opts, mr);
@@ -893,7 +894,7 @@ Value labeloverlayCore(const Value &A_in, const Value &L_in,
             throw Error("labeloverlay: Colormap must be an Nx3 numeric array",
                         0, 0, "labeloverlay", "",
                         "numkit:labeloverlay:cmapShape");
-        cmap = Value::fromBuffer(
+        cmap = fromBuffer(
             Dims(colormap.dims().rows(), 3u), colormap.viewDouble(scratch), ValueType::DOUBLE, mr);
     }
 
@@ -1259,7 +1260,7 @@ Value label2rgb(const Value &L, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     if (!outputTriplets) return rgbImg;
 
     const keel::usize nPix = L.dims().rows() * L.dims().cols();
-    return Value::fromBuffer(Dims(nPix, 3u), rgbImg.asArrayRef<keel::u8>(), ValueType::UINT8, mr);
+    return fromBuffer(Dims(nPix, 3u), rgbImg.asArrayRef<keel::u8>(), ValueType::UINT8, mr);
 }
 
 } // namespace numkit::image

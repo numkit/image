@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::image {
@@ -118,7 +119,7 @@ Value chromadapt(const Value &A, const Value &illuminant_in,
     } else if (origClass == ValueType::UINT16) {
         stem::image::scale_clamp_f64(out_buf.as_ref(), 65535.0, 0.0, 0.0, 65535.0, out_buf.as_mut_ref());
     }
-    return Value::fromBuffer(Dims(H, W, 3u), out_buf.as_ref(), origClass, mr);
+    return fromBuffer(Dims(H, W, 3u), out_buf.as_ref(), origClass, mr);
 }
 
 } // namespace numkit::image

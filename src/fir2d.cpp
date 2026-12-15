@@ -18,6 +18,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::image {
@@ -174,7 +175,7 @@ Value ftrans2Compute(const Value &b_in, const Value &t_in, keel::Allocator *mr)
     if (!k2_res.is_ok()) {
         return Value::matrix(0, 0, ValueType::DOUBLE, mr);
     }
-    return Value::fromBuffer(Dims{k2_res->rows, k2_res->cols}, k2_res->data.as_ref(), ValueType::DOUBLE, mr);
+    return fromBuffer(Dims{k2_res->rows, k2_res->cols}, k2_res->data.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value fwind1Compute(const Value &Hd, const Value &win1, const Value &win2,

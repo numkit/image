@@ -19,6 +19,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/transform.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::image {
@@ -219,7 +221,7 @@ Value imcropWindow(const Value &A, keel::f64 x1, keel::f64 x2, keel::f64 y1, kee
     const keel::usize wu = keel::as<keel::usize>(c2 - c1 + 1);
     const keel::usize y0u = keel::as<keel::usize>(r1 - 1);
     const keel::usize x0u = keel::as<keel::usize>(c1 - 1);
-    return Value::transformByElemWidthToDims(
+    return transformByElemWidthToDims(
         A, outDimsFor(hu, wu, s.C), mr, [&](auto src, auto dst) {
             stem::image::crop_4d(src, s.H, s.W, s.C, 1u, y0u, x0u, 0u, hu, wu, s.C, dst);
         });
@@ -273,7 +275,7 @@ Value imcrop3Core(const Value &V, const Value &cuboid, keel::Allocator *mr)
     const keel::usize y0 = keel::as<keel::usize>(ymin - 1);
     const keel::usize x0 = keel::as<keel::usize>(xmin - 1);
     const keel::usize z0 = keel::as<keel::usize>(zmin - 1);
-    return Value::transformByElemWidthToDims(V, outDims, mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(V, outDims, mr, [&](auto src, auto dst) {
         stem::image::crop_4d(src, H, W, D, T, y0, x0, z0, outH, outW, outD, dst);
     });
 }
@@ -312,7 +314,7 @@ Value imrotateCore(const Value &A, keel::f64 angle, keel::StringRef method, keel
     keel::discard(stem::image::rotate_2d(
         keel::VolRef<keel::f64>(A.viewDouble(scratch), s.H, s.W, s.C), angle, interp, isCrop,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outH, outW, s.C)));
-    return Value::fromBuffer(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
+    return fromBuffer(outDimsFor(outH, outW, s.C), out_buf.as_ref(), t, mr);
 }
 
 Value imtranslate2dCore(const Value &A, keel::f64 dx, keel::f64 dy, stem::image::RotateInterp interp,
@@ -473,7 +475,7 @@ Value imresize3Core(const Value &V,
         keel::VolRef<keel::f64>(V.viewDouble(scratch), inR, inC, inD), opts,
         keel::MutVolRef<keel::f64>(out_buf.as_mut_ref(), outR, outC, outD),
         scratch.allocator()));
-    return Value::fromBuffer(Dims{outR, outC, outD}, out_buf.as_ref(), T, mr);
+    return fromBuffer(Dims{outR, outC, outD}, out_buf.as_ref(), T, mr);
 }
 
 Value imrotate3Core(const Value &V, keel::f64 angle_deg,
@@ -522,7 +524,7 @@ Value imrotate3Core(const Value &V, keel::f64 angle_deg,
     const Dims d = (outDims.depth == 1u)
         ? Dims{outDims.height, outDims.width}
         : Dims{outDims.height, outDims.width, outDims.depth};
-    return Value::fromBuffer(d, out_buf.as_ref(), T, mr);
+    return fromBuffer(d, out_buf.as_ref(), T, mr);
 }
 
 keel::String geomText(const Value &v)

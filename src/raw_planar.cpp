@@ -20,6 +20,7 @@
 
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/transform.hpp>
 
 #include <keel/static_array.h>
 
@@ -76,7 +77,7 @@ Value raw2planar(const Value &cfa, keel::ArrayRef<Value> opts, keel::Allocator *
     const keel::usize Mp = M / 2u;
     const keel::usize Np = N / 2u;
     const keel::usize outDims[3] = {Mp, Np, 4u};
-    return Value::transformByElemWidthToDims(
+    return transformByElemWidthToDims(
         cfa, Dims(outDims, 3), mr,
         [&]<class Elem>(keel::ArrayRef<Elem> src, keel::MutArrayRef<Elem> dst) {
             if constexpr (!keel::IsSame<Elem, keel::c64>)
@@ -90,7 +91,7 @@ Value planar2raw(const Value &I, keel::ArrayRef<Value> opts, keel::Allocator *mr
     checkPlanar2RawArgs(I);
     const keel::usize Mp = I.dims().dim(0);
     const keel::usize Np = I.dims().dim(1);
-    return Value::transformByElemWidthToDims(
+    return transformByElemWidthToDims(
         I, Dims(2u * Mp, 2u * Np), mr,
         [&]<class Elem>(keel::ArrayRef<Elem> src, keel::MutArrayRef<Elem> dst) {
             if constexpr (!keel::IsSame<Elem, keel::c64>)

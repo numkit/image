@@ -18,6 +18,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <keel/tuple.h>
 
 namespace numkit::image {
@@ -92,7 +93,7 @@ Value to_float_impl(const Value &x, ValueType target, keel::Allocator *mr) {
         }
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return Value::fromBuffer(x.dims(), x.viewDouble(scratch), target, mr);
+    return fromBuffer(x.dims(), x.viewDouble(scratch), target, mr);
 }
 
 // Saturating float->int and bit-replicated/rescaled int->int conversions.
@@ -195,9 +196,9 @@ Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel:
     }
     if (xt == target) return x;
     if (xt == ValueType::DOUBLE && target == ValueType::SINGLE)
-        return Value::fromBuffer(x.dims(), x.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+        return fromBuffer(x.dims(), x.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
     if (xt == ValueType::SINGLE && target == ValueType::DOUBLE)
-        return Value::fromBuffer(x.dims(), x.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
+        return fromBuffer(x.dims(), x.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
 
     const keel::usize n = x.numel();
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -216,7 +217,7 @@ Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel:
         stem::image::indexed_u8_to_float(x.asArrayRef<keel::u8>(), tmp.as_mut_ref());
     else
         stem::image::indexed_u16_to_float(x.asArrayRef<keel::u16>(), tmp.as_mut_ref());
-    return Value::fromBuffer(x.dims(), tmp.as_ref(), ValueType::SINGLE, mr);
+    return fromBuffer(x.dims(), tmp.as_ref(), ValueType::SINGLE, mr);
 }
 
 Value indexedToUintImpl(const Value &x, ValueType target, const char *fn, keel::Allocator *mr)
@@ -695,7 +696,7 @@ Value ind2gray(const Value &idx, const Value &mapIn, keel::Allocator *mr)
     if (outT == ValueType::SINGLE) {
         keel::Array<keel::f64> tmp(N, 0.0, scratch.allocator());
         stem::image::ind2gray_float(idxUsed.viewDouble(scratch), graycm.as_ref(), tmp.as_mut_ref());
-        return Value::fromBuffer(d, tmp.as_ref(), ValueType::SINGLE, mr);
+        return fromBuffer(d, tmp.as_ref(), ValueType::SINGLE, mr);
     }
     if (outT == ValueType::UINT8) {
         Value out = Value::forDims(d, ValueType::UINT8, mr);
@@ -759,7 +760,7 @@ Value getrangefromclass(const Value &I, keel::Allocator *mr)
         hi = 1.0;
     }
     const keel::f64 bounds[2] = {lo, hi};
-    return Value::fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(bounds, 2u),
+    return fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(bounds, 2u),
                              ValueType::DOUBLE, mr);
 }
 
@@ -838,7 +839,7 @@ Value intlut(const Value &A, const Value &LUT, keel::Allocator *mr)
     keel::Array<keel::f64> outVals(N, 0.0, scratch.allocator());
     stem::image::intlut_apply(A.viewDouble(scratch), shift,
                               LUT.viewDouble(scratch), outVals.as_mut_ref());
-    return Value::fromBuffer(A.dims(), outVals.as_ref(), ltype, mr);
+    return fromBuffer(A.dims(), outVals.as_ref(), ltype, mr);
 }
 
 } // namespace numkit::image

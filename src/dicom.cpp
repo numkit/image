@@ -22,6 +22,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/transform.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <stem/image.h>
 
 #include "keel/dicom.h"
@@ -139,7 +141,7 @@ void checkDicomwriteMetadataArgs(const Value &metadata)
 {
     if (!metadata.isStruct() || metadata.numel() != 1u) {
         throw Error(keel::format("dicomwrite: metadata argument must be a 1x1 struct (got {} {})",
-                                 metadata.shapeString(),
+                                 metadata.dims().toString(),
                                  mtypeName(metadata.type())),
                     0, 0, "dicomwrite", "", "numkit:dicomwrite:invalidMetadata");
     }
@@ -147,7 +149,7 @@ void checkDicomwriteMetadataArgs(const Value &metadata)
 
 Value makeU16Scalar(keel::u16 v, keel::Allocator *mr)
 {
-    return Value::fromBuffer(Dims(1u, 1u), keel::ArrayRef<keel::u16>(&v, 1u), ValueType::UINT16, mr);
+    return fromBuffer(Dims(1u, 1u), keel::ArrayRef<keel::u16>(&v, 1u), ValueType::UINT16, mr);
 }
 
 Value datasetToStruct(const keel::dicom::Dataset &ds, keel::Allocator *mr);
@@ -241,13 +243,13 @@ Value elementToValue(const keel::dicom::DataElement &elem, keel::Allocator *mr)
             const keel::Array<keel::f64> vals = keel::dicom::element_to_f64_array(elem, mr);
             if (vals.empty()) return Value::Empty;
             if (vals.size() == 1u) return Value::scalar(vals[0], mr);
-            return Value::fromCol(vals.as_ref(), mr);
+            return fromCol(vals.as_ref(), mr);
         }
         case Vr::Ob:
         case Vr::Un:
         case Vr::Unknown: {
             if (b.empty()) return Value::matrix(0u, 0u, ValueType::UINT8, mr);
-            return Value::fromCol(b, mr);
+            return fromCol(b, mr);
         }
         default: {
             const keel::String s = keel::dicom::element_to_string(elem, mr);
@@ -703,7 +705,7 @@ keel::String requireFilenameArg(const Value &v, keel::StringRef fn, keel::Alloca
 {
     if (!argcheck::isTextScalar(v)) {
         throw Error(keel::format("{}: filename must be a character vector or string scalar (got {} {})",
-                                 fn, v.shapeString(), mtypeName(v.type())),
+                                 fn, v.dims().toString(), mtypeName(v.type())),
                     0, 0, fn, "", keel::format("numkit:{}:invalidFilename", fn));
     }
     keel::String s = v.toString(mr);
@@ -767,7 +769,7 @@ Value sliceDicomFrames(const Value &img, const Value &frameSpec, keel::Allocator
         : Dims(d4, 4);
     const keel::usize frameElems = rows * cols * spp;
 
-    return Value::transformByElemWidthToDims(img, outDims, mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(img, outDims, mr, [&](auto src, auto dst) {
         keel::usize k = 0u;
         keel::for_each(frameZeroIdx.as_ref(), [&](keel::usize fIdx) {
             keel::copy_n(src.data() + fIdx * frameElems, frameElems, dst.data() + k * frameElems);

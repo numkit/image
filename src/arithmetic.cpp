@@ -18,6 +18,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::image {
@@ -112,9 +113,9 @@ Value binop(const Value &x, const Value &y, stem::image::ArithOp op,
     if (outType == ValueType::LOGICAL) {
         keel::Array<keel::u8> lbuf(n, 0u, scratch.allocator());
         stem::image::saturate_logical_u8(acc.as_ref(), lbuf.as_mut_ref());
-        return Value::fromBuffer(outDims, lbuf.as_ref(), ValueType::LOGICAL, mr);
+        return fromBuffer(outDims, lbuf.as_ref(), ValueType::LOGICAL, mr);
     }
-    return Value::fromBuffer(outDims, acc.as_ref(), outType, mr);
+    return fromBuffer(outDims, acc.as_ref(), outType, mr);
 }
 
 Value unopComplement(const Value &x, keel::f64 cmax, keel::Allocator *mr) {
@@ -127,9 +128,9 @@ Value unopComplement(const Value &x, keel::f64 cmax, keel::Allocator *mr) {
     if (x.type() == ValueType::LOGICAL) {
         keel::Array<keel::u8> lbuf(n, 0u, scratch.allocator());
         stem::image::saturate_logical_u8(acc.as_ref(), lbuf.as_mut_ref());
-        return Value::fromBuffer(x.dims(), lbuf.as_ref(), ValueType::LOGICAL, mr);
+        return fromBuffer(x.dims(), lbuf.as_ref(), ValueType::LOGICAL, mr);
     }
-    return Value::fromBuffer(x.dims(), acc.as_ref(), x.type(), mr);
+    return fromBuffer(x.dims(), acc.as_ref(), x.type(), mr);
 }
 
 // Saturated complement anchor for X's class.
@@ -193,7 +194,7 @@ Value imlincomb_compute(keel::ArrayRef<keel::f64> coefs, keel::ArrayRef<Value> i
     });
     const keel::f64 bias = (coefs.size() == images.size() + 1u) ? coefs.back() : 0.0;
     if (bias != 0.0) stem::image::add_scalar(acc.as_mut_ref(), bias);
-    return Value::fromBuffer(x0.dims(), acc.as_ref(), output_class, mr);
+    return fromBuffer(x0.dims(), acc.as_ref(), output_class, mr);
 }
 
 } // anonymous
@@ -310,7 +311,7 @@ Value imapplymatrix(const Value &m, const Value &x, keel::ArrayRef<Value> opts, 
                                     plane, acc.as_mut_ref());
     if (hasBias)
         stem::image::imapplymatrix_add_bias(acc.as_mut_ref(), Mrows, plane, bias.viewDouble(scratch));
-    return Value::fromBuffer(outDims, acc.as_ref(), output_class, mr);
+    return fromBuffer(outDims, acc.as_ref(), output_class, mr);
 }
 
 } // namespace numkit::image

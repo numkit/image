@@ -19,6 +19,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/value_factory.hpp>
 
 #include <keel/static_array.h>
 
@@ -110,7 +112,7 @@ void checkColorLayoutArgs(const Value &x, const char *fn) {
 Value finalize_class(const Value &res01, ValueType cls, keel::Allocator *mr) {
     if (cls == ValueType::DOUBLE) return res01;
     if (cls == ValueType::SINGLE)
-        return Value::fromBuffer(res01.dims(), res01.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+        return fromBuffer(res01.dims(), res01.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
     if (cls == ValueType::UINT8)  return detail::im2uint8(res01, mr);
     if (cls == ValueType::UINT16) return detail::im2uint16(res01, mr);
     if (cls == ValueType::INT16)  return im2int16(res01, mr);
@@ -256,13 +258,13 @@ Value runCiePlanarTransform(const Value &x, const char *fn, CieInputKind kind,
         else if (x.type() == ValueType::UINT8 || x.type() == ValueType::UINT16)
             inD = lab2double(x, scratch.allocator());
         else
-            inD = Value::fromBuffer(x.dims(), x.viewDouble(scratch), ValueType::DOUBLE, scratch.allocator());
+            inD = fromBuffer(x.dims(), x.viewDouble(scratch), ValueType::DOUBLE, scratch.allocator());
     } else {
         if (x.type() == ValueType::DOUBLE) inD = x;
         else if (x.type() == ValueType::UINT16)
             inD = xyz2double(x, {}, scratch.allocator());
         else
-            inD = Value::fromBuffer(x.dims(), x.viewDouble(scratch), ValueType::DOUBLE, scratch.allocator());
+            inD = fromBuffer(x.dims(), x.viewDouble(scratch), ValueType::DOUBLE, scratch.allocator());
     }
 
     Value outD = alloc_out_double(lay, scratch.allocator());
@@ -330,7 +332,7 @@ keel::i32 parseColormapLen(const Value &n, const char *fn) {
 Value rgb2hsv(const Value &x, keel::ArrayRef<Value> /*opts*/, keel::Allocator *mr) {
     Value outD = planar_transform_unit(x, "rgb2hsv", stem::image::rgb_to_hsv_planar, mr);
     if (x.type() == ValueType::SINGLE)
-        return Value::fromBuffer(outD.dims(), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+        return fromBuffer(outD.dims(), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
     return outD;
 }
 
@@ -338,7 +340,7 @@ Value hsv2rgb(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr) {
     argcheck::checkNargin(1u + opts.size(), 1u, 3u, "hsv2rgb");
     Value outD = planar_transform_raw(x, "hsv2rgb", stem::image::hsv_to_rgb_planar, mr);
     if (x.type() == ValueType::SINGLE)
-        return Value::fromBuffer(outD.dims(), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+        return fromBuffer(outD.dims(), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
     return outD;
 }
 
@@ -456,7 +458,7 @@ void imsplit(const Value &I, keel::ArrayRef<Value> /*opts*/,
     keel::Array<keel::usize> pIdxs(M, scratch.allocator());
     keel::iota(pIdxs.as_mut_ref(), keel::usize{0u});
     keel::for_each(pIdxs.as_ref(), [&](keel::usize p) {
-        outs[p] = I.makeSliceView(Dims(H, W), p * H * W, mr);
+        outs[p] = makeSliceView(I, Dims(H, W), p * H * W, mr);
     });
 }
 
@@ -532,7 +534,7 @@ Value lab2double(const Value &lab, keel::Allocator *mr)
     checkLabLayoutArgs(lab, "lab2double");
     auto L = detect_lab_layout(lab, "lab2double");
     if (lab.type() == ValueType::SINGLE)
-        return Value::fromBuffer(lab.dims(), lab.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
+        return fromBuffer(lab.dims(), lab.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
 
     Value out = L.is_3d
         ? Value::matrix3d(L.H, L.W, 3, ValueType::DOUBLE, mr)
@@ -552,7 +554,7 @@ Value lab2single(const Value &lab, keel::ArrayRef<Value> /*opts*/, keel::Allocat
     if (lab.type() == ValueType::SINGLE) return lab;
     checkLabLayoutArgs(lab, "lab2double");
     Value asDouble = lab2double(lab, mr);
-    return Value::fromBuffer(asDouble.dims(),
+    return fromBuffer(asDouble.dims(),
                              asDouble.asArrayRef<keel::f64>(),
                              ValueType::SINGLE, mr);
 }
@@ -862,7 +864,7 @@ Value runLinTransform(const Value &A, const char *fn, bool toLinear,
     const bool fromDouble = (A.type() == ValueType::DOUBLE);
     const Value inD = fromDouble
         ? A
-        : Value::fromBuffer(A.dims(), detail::im2single(A, scratch.allocator()).asArrayRef<keel::f32>(),
+        : fromBuffer(A.dims(), detail::im2single(A, scratch.allocator()).asArrayRef<keel::f32>(),
                             ValueType::DOUBLE, scratch.allocator());
     Value outD = Value::forDimsUninit(A.dims(), ValueType::DOUBLE, scratch.allocator());
     if (toLinear) {
@@ -875,8 +877,8 @@ Value runLinTransform(const Value &A, const char *fn, bool toLinear,
             keel::MutArrayRef<keel::f64>(outD.doubleDataMut(), N)));
     }
     if (!fromDouble && outType == ValueType::DOUBLE) {
-        Value outS = Value::fromBuffer(A.dims(), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, scratch.allocator());
-        return Value::fromBuffer(A.dims(), outS.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
+        Value outS = fromBuffer(A.dims(), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, scratch.allocator());
+        return fromBuffer(A.dims(), outS.asArrayRef<keel::f32>(), ValueType::DOUBLE, mr);
     }
     if (outType == ValueType::DOUBLE) {
         Value out = Value::forDimsUninit(A.dims(), ValueType::DOUBLE, mr);
@@ -923,7 +925,7 @@ Value contrast(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
                     0, 0, "contrast", "", "numkit:contrast:flat");
     }
     if (outRows == 0u) return Value::matrix(0, 3, ValueType::DOUBLE, mr);
-    return Value::fromBuffer(Dims(outRows, 3u), cm.as_ref(), ValueType::DOUBLE, mr);
+    return fromBuffer(Dims(outRows, 3u), cm.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value brighten(const Value &map, const Value &b, keel::ArrayRef<Value> /*opts*/, keel::Allocator *mr)
@@ -997,7 +999,7 @@ Value deltaE(const Value &I1, const Value &I2, keel::ArrayRef<Value> opts, keel:
     }
     return to_double
                ? outD
-               : Value::fromBuffer(Dims(out_h, out_w), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+               : fromBuffer(Dims(out_h, out_w), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
 }
 
 Value whitepoint(keel::ArrayRef<Value> opts, keel::Allocator *mr)

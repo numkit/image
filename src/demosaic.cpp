@@ -14,6 +14,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::image {
 
@@ -91,7 +92,7 @@ Value demosaic(const Value &I, const Value &sensorAlignmentArg,
         keel::MutMatRef<keel::f64>(b_ch, M, N)));
 
     stem::image::scale_clamp_f64(rgb_planar.as_ref(), 1.0, 0.0, 0.0, maxVal, rgb_planar.as_mut_ref());
-    return Value::fromBuffer(Dims(M, N, 3u), rgb_planar.as_ref(), T, mr);
+    return fromBuffer(Dims(M, N, 3u), rgb_planar.as_ref(), T, mr);
 }
 
 } // namespace numkit::image

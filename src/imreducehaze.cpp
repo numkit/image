@@ -21,6 +21,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::image {
@@ -55,7 +56,7 @@ Value cast_back_f32(keel::ArrayRef<keel::f32> buf, const Dims &dims,
         stem::image::clamp01_to_f64(buf, keel::MutArrayRef<keel::f64>(out.doubleDataMut(), buf.size()));
         return out;
     }
-    Value tmp = Value::fromBuffer(dims, buf, ValueType::SINGLE, mr);
+    Value tmp = fromBuffer(dims, buf, ValueType::SINGLE, mr);
     if (origClass == ValueType::UINT16) return detail::im2uint16(tmp, mr);
     return detail::im2uint8(tmp, mr);
 }
@@ -175,8 +176,8 @@ Value imreducehazeCompute(const Value &I, keel::f64 amount,
         l_buf.as_mut_ref(),
         scratch.allocator()));
 
-    t_out = Value::fromBuffer(Dims{H, W}, t_buf.as_ref(), ValueType::DOUBLE, mr);
-    L_out = Value::fromBuffer(Dims{1, P}, l_buf.as_ref(), ValueType::DOUBLE, mr);
+    t_out = fromBuffer(Dims{H, W}, t_buf.as_ref(), ValueType::DOUBLE, mr);
+    L_out = fromBuffer(Dims{1, P}, l_buf.as_ref(), ValueType::DOUBLE, mr);
 
     return cast_back_f32(out_buf.as_ref(), d, origClass, mr);
 }

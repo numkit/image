@@ -19,6 +19,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/transform.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <stem/image.h>
 #include "image_internal.hpp"
 
@@ -150,7 +152,7 @@ Value modefiltImpl(const Value &A, keel::i32 fH, keel::i32 fW, keel::i32 fD,
         keel::VolRef<keel::f64>(srcF, H, W, D), fH, fW, fD, pm,
         keel::MutVolRef<keel::f64>(dstF.as_mut_ref(), H, W, D),
         scratch.allocator()));
-    return Value::fromBuffer(outDims, dstF.as_ref(), vt, mr);
+    return fromBuffer(outDims, dstF.as_ref(), vt, mr);
 }
 
 Value roifilt2Combine(const Value &I, const Value &filtRes, const Value &BW,
@@ -185,7 +187,7 @@ Value roifilt2Combine(const Value &I, const Value &filtRes, const Value &BW,
     stem::image::select_by_mask_f64(
         I.viewDouble(scratch), filtRes.viewDouble(scratch),
         BW.viewLogicalBytes(scratch), tmp.as_mut_ref());
-    return Value::fromBuffer(Dims(H, W), tmp.as_ref(), cls, mr);
+    return fromBuffer(Dims(H, W), tmp.as_ref(), cls, mr);
 }
 
 Value ordfilt2Core(const Value &A, keel::i32 nth, const Value &domain, const Value &S,
@@ -252,7 +254,7 @@ Value fromFunScalarBuffer(const Dims &dims, keel::ArrayRef<keel::f64> buf,
     }
     if (outT == ValueType::DOUBLE || outT == ValueType::SINGLE ||
         outT == ValueType::LOGICAL || isIntegerType(outT))
-        return Value::fromBuffer(dims, buf, outT, mr);
+        return fromBuffer(dims, buf, outT, mr);
     throw Error("nlfilter: unsupported fun output class",
                 0, 0, "nlfilter", "", "numkit:nlfilter:outCls");
 }
@@ -611,8 +613,8 @@ void imgaborfilt(const Value &A, const Value &wavelengthOrBank,
                 keel::discard(stem::image::imgaborfilt_bank_2d(
                     srcF, wls.as_ref(), oris.as_ref(), sfbs.as_ref(), ars.as_ref(),
                     magRef, phsRef, scratch.allocator()));
-                magOut = Value::fromBuffer(outDims, magF.as_ref(), ValueType::SINGLE, mr);
-                if (needPhase) phaseOut = Value::fromBuffer(outDims, phsF.as_ref(), ValueType::SINGLE, mr);
+                magOut = fromBuffer(outDims, magF.as_ref(), ValueType::SINGLE, mr);
+                if (needPhase) phaseOut = fromBuffer(outDims, phsF.as_ref(), ValueType::SINGLE, mr);
             }
         }
         if (!outs.empty()) outs[0] = keel::move(magOut);
@@ -673,8 +675,8 @@ void imgaborfilt(const Value &A, const Value &wavelengthOrBank,
                 keel::MutMatRef<keel::f64>(magF.as_mut_ref(), M, N),
                 keel::MutMatRef<keel::f64>(phaseF.as_mut_ref(), M, N),
                 scratch.allocator()));
-            magOut   = Value::fromBuffer(Dims(M, N), magF.as_ref(), ValueType::SINGLE, mr);
-            phaseOut = Value::fromBuffer(Dims(M, N), phaseF.as_ref(), ValueType::SINGLE, mr);
+            magOut   = fromBuffer(Dims(M, N), magF.as_ref(), ValueType::SINGLE, mr);
+            phaseOut = fromBuffer(Dims(M, N), phaseF.as_ref(), ValueType::SINGLE, mr);
         }
     }
 
@@ -962,7 +964,7 @@ void wiener2(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value
         noiseOut = noiseRes.value_or(0.0);
 
         if (cls == ValueType::DOUBLE)      out = keel::move(outD);
-        else if (cls == ValueType::SINGLE) out = Value::fromBuffer(Dims(H, W), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+        else if (cls == ValueType::SINGLE) out = fromBuffer(Dims(H, W), outD.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
         else if (cls == ValueType::UINT8)  out = detail::im2uint8(outD, mr);
         else if (cls == ValueType::UINT16) out = detail::im2uint16(outD, mr);
         else if (cls == ValueType::INT16)  out = im2int16(outD, mr);
@@ -1157,7 +1159,7 @@ Value colfilt(const Value &A, const Value &arg2, const Value &arg3, const Value 
             outT != ValueType::INT32)
             throw Error("colfilt: unsupported fun output class",
                         0, 0, "colfilt", "", "numkit:colfilt:outCls");
-        return Value::transformByElemWidthToDims(r0, Dims(H, W), mr, [](auto src, auto dst) {
+        return transformByElemWidthToDims(r0, Dims(H, W), mr, [](auto src, auto dst) {
             keel::copy_n(src.data(), keel::min(src.size(), dst.size()), dst.data());
         });
     }
@@ -1191,7 +1193,7 @@ Value colfilt(const Value &A, const Value &arg2, const Value &arg3, const Value 
         throw Error("colfilt: unsupported fun output class",
                     0, 0, "colfilt", "", "numkit:colfilt:outCls");
 
-    return Value::transformByElemWidthToDims(r0, Dims(H, W), mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(r0, Dims(H, W), mr, [&](auto src, auto dst) {
         stem::image::col2im_distinct(src.data(), dst.data(), H, W, m, n);
     });
 }
@@ -1274,7 +1276,7 @@ Value im2col(const Value &A, const Value &blockSz, const Value &modeArg,
         }
         return out;
     }
-    return Value::transformByElemWidthToDims(A, Dims(outH, outW), mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(A, Dims(outH, outW), mr, [&](auto src, auto dst) {
         using Elem = typename decltype(dst)::value_type;
         if (sliding) {
             stem::image::im2col_sliding(src.data(), dst.data(), H, W, mu, nu);
@@ -1332,7 +1334,7 @@ Value col2im(const Value &B, const Value &blockSz, const Value &matSz,
         if (T != ValueType::DOUBLE && T != ValueType::SINGLE &&
             T != ValueType::LOGICAL && !internal::isStdImageIntClass(T))
             throw Error("col2im: unsupported class", 0, 0, "col2im", "", "numkit:col2im:badtype");
-        return Value::transformByElemWidthToDims(B, Dims(Hp, Wp), mr, [](auto src, auto dst) {
+        return transformByElemWidthToDims(B, Dims(Hp, Wp), mr, [](auto src, auto dst) {
             keel::copy_n(src.data(), src.size(), dst.data());
         });
     }
@@ -1350,7 +1352,7 @@ Value col2im(const Value &B, const Value &blockSz, const Value &matSz,
         T != ValueType::LOGICAL && !internal::isStdImageIntClass(T))
         throw Error("col2im: unsupported class", 0, 0, "col2im", "", "numkit:col2im:badtype");
 
-    return Value::transformByElemWidthToDims(B, Dims(MM, NN), mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(B, Dims(MM, NN), mr, [&](auto src, auto dst) {
         stem::image::col2im_distinct(src.data(), dst.data(), MM, NN, mu, nu);
     });
 }

@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <stem/image.h>
 #include "image_internal.hpp"
 
@@ -78,9 +79,9 @@ Value buildSeedVec(const Value &img, const Value &arg2, const Value &arg3, const
                             0, 0, fn, "", keel::format("numkit:{}:maskSize", fn));
             keel::Array<keel::f64> idx(scratch.allocator());
             stem::image::nonzero_indices_1based(arg2.viewLogicalBytes(scratch), idx);
-            return Value::fromBuffer(Dims{idx.size(), 1u}, idx.as_ref(), ValueType::DOUBLE, mr);
+            return fromBuffer(Dims{idx.size(), 1u}, idx.as_ref(), ValueType::DOUBLE, mr);
         }
-        return Value::fromBuffer(Dims{arg2.numel(), 1u}, arg2.viewDouble(scratch),
+        return fromBuffer(Dims{arg2.numel(), 1u}, arg2.viewDouble(scratch),
                                  ValueType::DOUBLE, mr);
     }
 
@@ -96,7 +97,7 @@ Value buildSeedVec(const Value &img, const Value &arg2, const Value &arg3, const
         throw Error(keel::format("{}: (C, R) out of bounds", fn),
                     0, 0, fn, "", keel::format("numkit:{}:crBounds", fn));
     }
-    return Value::fromBuffer(Dims{idx.size(), 1u}, idx.as_ref(), ValueType::DOUBLE, mr);
+    return fromBuffer(Dims{idx.size(), 1u}, idx.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value graydiffweightCore(const Value &I, keel::f64 refGrayVal,
@@ -118,7 +119,7 @@ Value graydiffweightCore(const Value &I, keel::f64 refGrayVal,
     keel::Array<keel::f64> wbuf(N, 0.0, scratch.allocator());
     keel::discard(stem::image::graydiffweight(I.viewDouble(scratch), refGrayVal, rolloffFactor, cutoff,
                                       wbuf.as_mut_ref()));
-    return Value::fromBuffer(d, wbuf.as_ref(), outT, mr);
+    return fromBuffer(d, wbuf.as_ref(), outT, mr);
 }
 
 Value gradientweightCore(const Value &I, keel::f64 sigmaX, keel::f64 sigmaY, keel::f64 sigmaZ,
@@ -158,7 +159,7 @@ Value gradientweightCore(const Value &I, keel::f64 sigmaX, keel::f64 sigmaY, kee
             rolloffFactor, weightCutoff, keel::MutMatRef<keel::f64>(wbuf.as_mut_ref(), H, W),
             scratch.allocator()));
     }
-    return Value::fromBuffer(I.dims(), wbuf.as_ref(), outT, mr);
+    return fromBuffer(I.dims(), wbuf.as_ref(), outT, mr);
 }
 
 Value regionfillCore(const Value &I, const Value &mask, keel::Allocator *mr)
@@ -187,7 +188,7 @@ Value regionfillCore(const Value &I, const Value &mask, keel::Allocator *mr)
         keel::MatRef<keel::f64>(idata, H, W),
         keel::MatRef<keel::u8>(M, H, W),
         keel::MutMatRef<keel::f64>(jout.as_mut_ref(), H, W), scratch.allocator()));
-    return Value::fromBuffer(Dims{H, W}, jout.as_ref(), I.type(), mr);
+    return fromBuffer(Dims{H, W}, jout.as_ref(), I.type(), mr);
 }
 
 Value poly2maskCore(const Value &X, const Value &Y, keel::usize M, keel::usize N, keel::Allocator *mr)
@@ -227,13 +228,13 @@ Value roipolyCore(keel::f64 xdataLo, keel::f64 xdataHi,
     }
     const keel::f64 xExtBuf[2] = {xdataLo, xdataHi};
     const keel::f64 yExtBuf[2] = {ydataLo, ydataHi};
-    Value xExt = Value::fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(xExtBuf, 2u),
+    Value xExt = fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(xExtBuf, 2u),
                                    ValueType::DOUBLE, scratch.allocator());
-    Value yExt = Value::fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(yExtBuf, 2u),
+    Value yExt = fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(yExtBuf, 2u),
                                    ValueType::DOUBLE, scratch.allocator());
-    Value xClosed = Value::fromBuffer(Dims{xc.size(), 1u}, xc.as_ref(),
+    Value xClosed = fromBuffer(Dims{xc.size(), 1u}, xc.as_ref(),
                                       ValueType::DOUBLE, scratch.allocator());
-    Value yClosed = Value::fromBuffer(Dims{yc.size(), 1u}, yc.as_ref(),
+    Value yClosed = fromBuffer(Dims{yc.size(), 1u}, yc.as_ref(),
                                       ValueType::DOUBLE, scratch.allocator());
     Value roix = detail::axes2pix(keel::as<keel::f64>(N), xExt, xClosed, scratch.allocator());
     Value roiy = detail::axes2pix(keel::as<keel::f64>(M), yExt, yClosed, scratch.allocator());
@@ -253,7 +254,7 @@ Value dice(const Value &BW1, const Value &BW2, keel::ArrayRef<Value> /*opts*/, k
         const auto res = stem::image::dice_multilabel(
             BW1.viewDouble(scratch), BW2.viewDouble(scratch), scratch.allocator());
         if (!res.is_ok()) return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
-        return Value::fromBuffer(Dims(res->size(), 1u), res->as_ref(), ValueType::DOUBLE, mr);
+        return fromBuffer(Dims(res->size(), 1u), res->as_ref(), ValueType::DOUBLE, mr);
     }
     const auto res = stem::image::dice_coeff(BW1.viewLogicalBytes(scratch),
                                              BW2.viewLogicalBytes(scratch));
@@ -271,7 +272,7 @@ Value jaccard(const Value &BW1, const Value &BW2, keel::ArrayRef<Value> /*opts*/
         const auto res = stem::image::jaccard_multilabel(
             BW1.viewDouble(scratch), BW2.viewDouble(scratch), scratch.allocator());
         if (!res.is_ok()) return Value::matrix(0u, 1u, ValueType::DOUBLE, mr);
-        return Value::fromBuffer(Dims(res->size(), 1u), res->as_ref(), ValueType::DOUBLE, mr);
+        return fromBuffer(Dims(res->size(), 1u), res->as_ref(), ValueType::DOUBLE, mr);
     }
     const auto res = stem::image::jaccard_index(BW1.viewLogicalBytes(scratch),
                                                 BW2.viewLogicalBytes(scratch));
@@ -319,7 +320,7 @@ Value label2idx(const Value &L, keel::ArrayRef<Value> /*opts*/, keel::Allocator 
     keel::for_each(cell.cellDataVec().as_mut_ref(), [&](Value &slot) {
         const keel::usize beg = offsets[k];
         const keel::usize cnt = offsets[k + 1u] - beg;
-        slot = Value::fromBuffer(Dims{cnt, 1u}, indices.as_ref().slice(beg, cnt),
+        slot = fromBuffer(Dims{cnt, 1u}, indices.as_ref().slice(beg, cnt),
                                  ValueType::DOUBLE, mr);
         ++k;
     });
@@ -527,7 +528,7 @@ Value reducepoly(const Value &P, const Value &toleranceArg, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (n <= 1u) {
         if (n == 0u) return Value::matrix(0u, 0u, cls, mr);
-        return Value::fromBuffer(Dims{1u, 2u}, P.viewDouble(scratch), cls, mr);
+        return fromBuffer(Dims{1u, 2u}, P.viewDouble(scratch), cls, mr);
     }
 
     const auto pv = P.viewDouble(scratch);
@@ -547,7 +548,7 @@ Value reducepoly(const Value &P, const Value &toleranceArg, keel::Allocator *mr)
     const keel::usize m = keep.size();
     keel::Array<keel::f64> outBuf(2u * m, 0.0, scratch.allocator());
     stem::image::gather_rows_2col(pv, n, keep.as_ref(), outBuf.as_mut_ref());
-    return Value::fromBuffer(Dims{m, 2u}, outBuf.as_ref(), cls, mr);
+    return fromBuffer(Dims{m, 2u}, outBuf.as_ref(), cls, mr);
 }
 
 void roipoly(const Value &arg1, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs,
@@ -644,13 +645,13 @@ void roipoly(const Value &arg1, keel::ArrayRef<Value> opts, keel::MutArrayRef<Va
         xc.push_back(xc.front());
         yc.push_back(yc.front());
     }
-    Value xiOut = Value::fromBuffer(Dims{xc.size(), 1u}, xc.as_ref(), ValueType::DOUBLE, mr);
-    Value yiOut = Value::fromBuffer(Dims{yc.size(), 1u}, yc.as_ref(), ValueType::DOUBLE, mr);
+    Value xiOut = fromBuffer(Dims{xc.size(), 1u}, xc.as_ref(), ValueType::DOUBLE, mr);
+    Value yiOut = fromBuffer(Dims{yc.size(), 1u}, yc.as_ref(), ValueType::DOUBLE, mr);
     const keel::f64 xExt[2] = {xlo, xhi};
     const keel::f64 yExt[2] = {ylo, yhi};
-    Value xDataOut = Value::fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(xExt, 2u),
+    Value xDataOut = fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(xExt, 2u),
                                        ValueType::DOUBLE, mr);
-    Value yDataOut = Value::fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(yExt, 2u),
+    Value yDataOut = fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(yExt, 2u),
                                        ValueType::DOUBLE, mr);
 
     switch (nout) {
@@ -705,7 +706,7 @@ Value graydist(const Value &A, const Value &arg2, const Value &arg3, const Value
     keel::discard(stem::image::graydist_2d(
         keel::MatRef<keel::f64>(idata, H, W), sidx.as_ref(), metric,
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator()));
-    return Value::fromBuffer(Dims{H, W}, dist.as_ref(), outT, mr);
+    return fromBuffer(Dims{H, W}, dist.as_ref(), outT, mr);
 }
 
 Value bwdistgeodesic(const Value &BW, const Value &arg2, const Value &arg3, const Value &arg4,
@@ -741,7 +742,7 @@ Value bwdistgeodesic(const Value &BW, const Value &arg2, const Value &arg3, cons
     keel::discard(stem::image::bwdistgeodesic_2d(
         keel::MatRef<keel::u8>(mask, H, W), sidx.as_ref(), metric,
         keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W), scratch.allocator()));
-    return Value::fromBuffer(Dims{H, W}, dist.as_ref(), ValueType::SINGLE, mr);
+    return fromBuffer(Dims{H, W}, dist.as_ref(), ValueType::SINGLE, mr);
 }
 
 Value imoverlay(const Value &A, const Value &BW, const Value &color, keel::Allocator *mr)
@@ -829,7 +830,7 @@ Value watershed(const Value &A, const Value &connArg, keel::Allocator *mr)
     const ValueType outCls = (numBasins <= 255u)   ? ValueType::UINT8
                            : (numBasins <= 65535u) ? ValueType::UINT16
                                                    : ValueType::UINT32;
-    return Value::fromBuffer(Dims{H, W}, L.as_ref(), outCls, mr);
+    return fromBuffer(Dims{H, W}, L.as_ref(), outCls, mr);
 }
 
 } // namespace numkit::image

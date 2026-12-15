@@ -25,6 +25,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/value_factory.hpp>
 
 #include <keel/tuple.h>
 
@@ -44,7 +45,7 @@ inline keel::i32 default_nbins(const Value &I)
 Value unitBufferToImageClass(const Dims &dims, keel::ArrayRef<keel::f64> unit,
                              ValueType t, keel::Allocator *mr)
 {
-    if (isFloatType(t)) return Value::fromBuffer(dims, unit, t, mr);
+    if (isFloatType(t)) return fromBuffer(dims, unit, t, mr);
     if (!internal::isStdImageIntClass(t))
         throw Error("contrast: unsupported class", 0, 0, "contrast", "",
                     "numkit:contrast:badtype");
@@ -550,7 +551,7 @@ Value adapthisteq(const Value &I, const AdaptHistEqOptions &opts, keel::Allocato
             keel::MutArrayRef<char>(result.charDataMut(), H * W));
         return result;
     }
-    return Value::fromBuffer(Dims{H, W}, outImg.as_ref(), outType, mr);
+    return fromBuffer(Dims{H, W}, outImg.as_ref(), outType, mr);
 }
 
 } // namespace detail
@@ -599,7 +600,7 @@ multithreshCore(const Value &I, keel::i32 N, keel::Allocator *mr)
     const auto em_res = stem::image::multithresh_otsu(
         raw, N, isInt, t_buf.as_mut_ref(), scratch.allocator());
     const keel::f64 em = em_res.value_or(0.0);
-    Value t_out = Value::fromBuffer(Dims{1u, keel::as<keel::usize>(N)}, t_buf.as_ref(), ty, mr);
+    Value t_out = fromBuffer(Dims{1u, keel::as<keel::usize>(N)}, t_buf.as_ref(), ty, mr);
     return keel::make_tuple(keel::move(t_out), Value::scalar(em, mr));
 }
 
@@ -1320,7 +1321,7 @@ void imquantize(const Value &A, const Value &levels, const Value &values,
         keel::transform(idx.asArrayRef<keel::f64>(), [&](keel::f64 iv) noexcept {
             return valRef[keel::as<keel::usize>(iv) - 1u];
         }, qbuf.as_mut_ref());
-        Value quant = Value::fromBuffer(idx.dims(), qbuf.as_ref(), values.type(), mr);
+        Value quant = fromBuffer(idx.dims(), qbuf.as_ref(), values.type(), mr);
         if (!outs.empty()) outs[0] = keel::move(quant);
         if (outs.size() >= 2u) outs[1] = keel::move(idx);
     } else {

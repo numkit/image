@@ -9,6 +9,7 @@
 #include <numkit/sys/lite_context.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 using namespace numkit;
 
@@ -37,7 +38,7 @@ TEST(ImageCppApiTest, AdapthisteqDefaultsAndClipLimit)
     const keel::f64 tilesBuf[2] = {4.0, 4.0};
     const Value opts[4] = {
         Value::fromString("NumTiles"),
-        Value::fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(tilesBuf, 2u), ValueType::DOUBLE),
+        fromBuffer(Dims{1u, 2u}, keel::ArrayRef<keel::f64>(tilesBuf, 2u), ValueType::DOUBLE),
         Value::fromString("ClipLimit"),
         Value::scalar(0.03),
     };
@@ -71,7 +72,7 @@ TEST(ImageCppApiTest, ArithmeticAndTypeConversion)
 {
     auto *mr = keel::default_allocator();
     const keel::f64 aData[] = {1.0, 2.0, 3.0, 4.0};
-    Value a = Value::fromBuffer(Dims{2u, 2u}, keel::ArrayRef<keel::f64>(aData, 4u), ValueType::DOUBLE, mr);
+    Value a = fromBuffer(Dims{2u, 2u}, keel::ArrayRef<keel::f64>(aData, 4u), ValueType::DOUBLE, mr);
     Value sum = image::imadd(a, Value::scalar(10.0, mr), Value(), mr);
     EXPECT_NEAR(sum.doubleData()[0], 11.0, 1e-12);
     EXPECT_NEAR(sum.doubleData()[3], 14.0, 1e-12);
@@ -128,7 +129,7 @@ TEST(ImageCppApiTest, FilteringAndNoiseWithExplicitRng)
         1.0, 1.0, 1.0, 1.0,
         1.0, 1.0, 1.0, 1.0,
     };
-    Value img = Value::fromBuffer(Dims{4u, 4u}, keel::ArrayRef<keel::f64>(imgData, 16u), ValueType::DOUBLE, mr);
+    Value img = fromBuffer(Dims{4u, 4u}, keel::ArrayRef<keel::f64>(imgData, 16u), ValueType::DOUBLE, mr);
     const Value fOpts[1] = {Value::fromString("replicate", mr)};
     Value filt = image::imfilter(img, h, keel::ArrayRef<Value>(fOpts, 1u), mr);
     EXPECT_NEAR(filt.doubleData()[5], 1.0, 1e-12);
@@ -186,8 +187,8 @@ TEST(ImageCppApiTest, MorphologyRegionSegmentationAndPluginInstall)
 
     const keel::f64 xv[] = {1.0, 4.0, 4.0, 1.0};
     const keel::f64 yv[] = {1.0, 1.0, 4.0, 4.0};
-    Value x = Value::fromBuffer(Dims{1u, 4u}, keel::ArrayRef<keel::f64>(xv, 4u), ValueType::DOUBLE, mr);
-    Value y = Value::fromBuffer(Dims{1u, 4u}, keel::ArrayRef<keel::f64>(yv, 4u), ValueType::DOUBLE, mr);
+    Value x = fromBuffer(Dims{1u, 4u}, keel::ArrayRef<keel::f64>(xv, 4u), ValueType::DOUBLE, mr);
+    Value y = fromBuffer(Dims{1u, 4u}, keel::ArrayRef<keel::f64>(yv, 4u), ValueType::DOUBLE, mr);
     Value pm = image::poly2mask(x, y, Value::scalar(5.0, mr), Value::scalar(5.0, mr), mr);
     EXPECT_EQ(pm.type(), ValueType::LOGICAL);
 

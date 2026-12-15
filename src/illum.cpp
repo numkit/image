@@ -19,6 +19,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::image {
 
@@ -251,7 +252,7 @@ Value imcolordiff_compute(const Value &I1, const Value &I2,
         bv.slice(0u, N), bv.slice(N, N), bv.slice(2u * N, N),
         std_enum, kL, kC, kH, K1, K2, diff.as_mut_ref()));
 
-    return Value::fromBuffer(Dims{out_h, out_w}, diff.as_ref(),
+    return fromBuffer(Dims{out_h, out_w}, diff.as_ref(),
                              to_double ? ValueType::DOUBLE : ValueType::SINGLE, mr);
 }
 

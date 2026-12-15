@@ -19,6 +19,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::image {
 
@@ -102,7 +103,7 @@ keel::Array<keel::f64> promote_msssim_buf(const Value &V, keel::Allocator *alloc
 Value cast_score_value(keel::f64 v, ValueType originalClass, keel::Allocator *mr) {
     if (originalClass == ValueType::DOUBLE) return Value::scalar(v, mr);
     const keel::f32 vf = keel::as<keel::f32>(v);
-    return Value::fromBuffer(Dims{1, 1}, keel::ArrayRef<keel::f32>(&vf, 1),
+    return fromBuffer(Dims{1, 1}, keel::ArrayRef<keel::f32>(&vf, 1),
                              ValueType::SINGLE, mr);
 }
 
@@ -300,7 +301,7 @@ void ssimCompute(const Value &A, const Value &B, keel::ArrayRef<Value> opts,
         if (outClass == ValueType::DOUBLE) {
             outs[1] = keel::move(mapDbl);
         } else {
-            outs[1] = Value::fromBuffer(A.dims(), mapDbl.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
+            outs[1] = fromBuffer(A.dims(), mapDbl.asArrayRef<keel::f64>(), ValueType::SINGLE, mr);
         }
     }
 }
@@ -349,7 +350,7 @@ Value multissimCompute(const Value &A, const Value &Iref,
             quality_maps_out->reserve(maps.size());
             keel::for_each(maps.as_ref(), [&](const stem::image::MultiSsimScaleMap2D &m) {
                 quality_maps_out->push_back(
-                    Value::fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::DOUBLE, mr));
+                    fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::DOUBLE, mr));
             });
         }
         return cast_score_value(score_res.value_or(keel::kNaN), A.type(), mr);
@@ -376,7 +377,7 @@ Value multissimCompute(const Value &A, const Value &Iref,
         quality_maps_out->reserve(maps.size());
         keel::for_each(maps.as_ref(), [&](const stem::image::MultiSsimScaleMap2DF32 &m) {
             quality_maps_out->push_back(
-                Value::fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::SINGLE, mr));
+                fromBuffer(Dims{m.height, m.width}, m.data.as_ref(), ValueType::SINGLE, mr));
         });
     }
     return cast_score_value(keel::as<keel::f64>(score_res.value_or(keel::as<keel::f32>(keel::kNaN))),
@@ -431,7 +432,7 @@ Value multissim3Compute(const Value &V, const Value &Vref,
             const Dims dm = (m.depth == 1) ? Dims{m.height, m.width}
                                            : Dims{m.height, m.width, m.depth};
             quality_maps_out->push_back(
-                Value::fromBuffer(dm, m.data.as_ref(), ValueType::DOUBLE, mr));
+                fromBuffer(dm, m.data.as_ref(), ValueType::DOUBLE, mr));
         });
     }
     return cast_score_value(score_res.value_or(keel::kNaN), V.type(), mr);

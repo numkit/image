@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::image {
@@ -35,13 +36,13 @@ Value convertBack(keel::ArrayRef<keel::f32> buf, const Dims &dims, ValueType out
                   keel::ArenaTemp &scratch, keel::Allocator *mr)
 {
     if (outClass == ValueType::SINGLE)
-        return Value::fromBuffer(dims, buf, ValueType::SINGLE, mr);
+        return fromBuffer(dims, buf, ValueType::SINGLE, mr);
 
     keel::f64 scale = 1.0, bias = 0.0, lo = 0.0, hi = 0.0;
     internal::classFromUnitScaleClamp(outClass, scale, bias, lo, hi);
     keel::Array<keel::f64> tmp(buf.size(), 0.0, scratch.allocator());
     stem::image::scale_clamp_f32_to_f64(buf, scale, bias, lo, hi, tmp.as_mut_ref());
-    return Value::fromBuffer(dims, tmp.as_ref(), outClass, mr);
+    return fromBuffer(dims, tmp.as_ref(), outClass, mr);
 }
 
 Value locallapfiltCompute(const Value &I, keel::f64 sigma, keel::f64 alpha, keel::f64 beta,

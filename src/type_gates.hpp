@@ -33,6 +33,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>   // mtypeName (got-clauses)
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::image::internal {
 
@@ -113,13 +114,13 @@ inline void requireImageClass(const Value &v, keel::StringRef fn,
     if (v.isComplex()) {
         throw Error(keel::format("{}: input {} ({}) must be real — "
                                  "complex images are rejected here (got a {} complex array).",
-                                 fn, argNum, argName, v.shapeString()),
+                                 fn, argNum, argName, v.dims().toString()),
                     0, 0, fn, "",
                     keel::format("numkit:{}:expectedReal", fn));
     }
     if (!classAllowed(v, mask)) {
         throw Error(keel::format("{}: input {} ({}) must be one of: {} (got a {} {} array).",
-                                 fn, argNum, argName, describeClasses(mask), v.shapeString(),
+                                 fn, argNum, argName, describeClasses(mask), v.dims().toString(),
                                  mtypeName(t)),
                     0, 0, fn, "",
                     keel::format("numkit:{}:inputType", fn));
@@ -153,7 +154,7 @@ inline void requireRealKernelImage(const Value &v, keel::StringRef fn,
                              "kernels are not supported yet; the reference "
                              "computes a complex result here, so refusing beats "
                              "returning a wrong real one (got a {} complex array).",
-                             fn, argNum, argName, v.shapeString()),
+                             fn, argNum, argName, v.dims().toString()),
                 0, 0, fn, "",
                 keel::format("numkit:{}:complexUnsupported", fn));
 }
@@ -194,7 +195,7 @@ inline void requireColormap(const Value &v, keel::StringRef fn,
         return;
     throw Error(keel::format("{}: input {} (map) must be a real double M-by-3 colormap "
                              "(got a {} {} array).",
-                             fn, argNum, v.shapeString(), mtypeName(v.type())),
+                             fn, argNum, v.dims().toString(), mtypeName(v.type())),
                 0, 0, fn, "",
                 keel::format("numkit:{}:invalidColormap", fn));
 }
@@ -263,7 +264,7 @@ inline Value castResultToClass(const Value &result, ValueType target,
     if (target == ValueType::DOUBLE || target == ValueType::SINGLE ||
         target == ValueType::LOGICAL || isStdImageIntClass(target)) {
         auto scratch = keel::get_scratch(mr);
-        return Value::fromBuffer(result.dims(), result.viewDouble(scratch), target, mr);
+        return fromBuffer(result.dims(), result.viewDouble(scratch), target, mr);
     }
     return result;
 }

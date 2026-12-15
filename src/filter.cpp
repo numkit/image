@@ -22,6 +22,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 #include <stem/image.h>
 #include "image_internal.hpp"
 
@@ -54,7 +55,7 @@ Value fromUnitDouble(const Dims &dims, keel::ArrayRef<keel::f64> unitOut,
 {
     const keel::usize n = dims.numel();
     if (target == ValueType::DOUBLE || target == ValueType::SINGLE)
-        return Value::fromBuffer(dims, unitOut, target, mr);
+        return fromBuffer(dims, unitOut, target, mr);
     if (target == ValueType::UINT8) {
         Value out = Value::forDims(dims, ValueType::UINT8, mr);
         if (n > 0u) stem::image::unit_f64_to_u8(unitOut, out.asMutArrayRef<keel::u8>());
@@ -77,7 +78,7 @@ Value fromUnitDouble(const Dims &dims, keel::ArrayRef<keel::f64> unitOut,
                 unitOut, 0.5, keel::MutArrayRef<keel::u8>(out.logicalDataMut(), n));
         return out;
     }
-    return Value::fromBuffer(dims, unitOut, ValueType::DOUBLE, mr);
+    return fromBuffer(dims, unitOut, ValueType::DOUBLE, mr);
 }
 
 void checkPadarrayArgs(const Value &x)
@@ -632,7 +633,7 @@ Value fromDoubleBufferStdClass(const Dims &dims, keel::ArrayRef<keel::f64> data,
         target != ValueType::LOGICAL && !internal::isStdImageIntClass(target))
         throw Error("imfilter: unsupported class", 0, 0, "imfilter", "",
                     "numkit:imfilter:badtype");
-    return Value::fromBuffer(dims, data, target, mr);
+    return fromBuffer(dims, data, target, mr);
 }
 
 Value fromDoubleBufferWideClass(const Dims &dims, keel::ArrayRef<keel::f64> data,
@@ -649,8 +650,8 @@ Value fromDoubleBufferWideClass(const Dims &dims, keel::ArrayRef<keel::f64> data
         target == ValueType::UINT8 || target == ValueType::UINT16 ||
         target == ValueType::UINT32 || target == ValueType::INT8 ||
         target == ValueType::INT16 || target == ValueType::INT32)
-        return Value::fromBuffer(dims, data, target, mr);
-    return Value::fromBuffer(dims, data, ValueType::DOUBLE, mr);
+        return fromBuffer(dims, data, target, mr);
+    return fromBuffer(dims, data, ValueType::DOUBLE, mr);
 }
 
 Value fromDoubleBufferTruncClass(const Dims &dims, keel::ArrayRef<keel::f64> data,

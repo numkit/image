@@ -24,6 +24,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::image {
 
@@ -157,7 +158,7 @@ imgradientxyzCore(const Value &V, keel::StringRef method, keel::Allocator *mr)
 
     if (outT == ValueType::SINGLE) {
         auto cast_single = [&](Value &G) {
-            G = Value::fromBuffer(Dims{H, W, D},
+            G = fromBuffer(Dims{H, W, D},
                                   keel::ArrayRef<keel::f64>(G.doubleData(), N),
                                   ValueType::SINGLE, mr);
         };
@@ -186,9 +187,9 @@ imgradient3FromGradsCore(const Value &Gx, const Value &Gy, const Value &Gz, keel
         Gx.viewDouble(scratch), Gy.viewDouble(scratch), Gz.viewDouble(scratch),
         mag.as_mut_ref(), az.as_mut_ref(), elev.as_mut_ref());
     return keel::make_tuple(
-        Value::fromBuffer(Gx.dims(), mag.as_ref(), outT, mr),
-        Value::fromBuffer(Gx.dims(), az.as_ref(), outT, mr),
-        Value::fromBuffer(Gx.dims(), elev.as_ref(), outT, mr));
+        fromBuffer(Gx.dims(), mag.as_ref(), outT, mr),
+        fromBuffer(Gx.dims(), az.as_ref(), outT, mr),
+        fromBuffer(Gx.dims(), elev.as_ref(), outT, mr));
 }
 
 keel::Tuple<Value, Value, Value>
@@ -215,8 +216,8 @@ imgradientFromGradsCore(const Value &Gx, const Value &Gy, bool needDir, keel::Al
     stem::image::gradient2_mag_dir(
         Gx.viewDouble(scratch), Gy.viewDouble(scratch),
         mag.as_mut_ref(), needDir ? dir.as_mut_ref() : keel::MutArrayRef<keel::f64>{});
-    Value Gmag = Value::fromBuffer(Gx.dims(), mag.as_ref(), outT, mr);
-    Value Gdir = needDir ? Value::fromBuffer(Gx.dims(), dir.as_ref(), outT, mr) : Value{};
+    Value Gmag = fromBuffer(Gx.dims(), mag.as_ref(), outT, mr);
+    Value Gdir = needDir ? fromBuffer(Gx.dims(), dir.as_ref(), outT, mr) : Value{};
     return keel::make_tuple(keel::move(Gmag), keel::move(Gdir));
 }
 
@@ -427,8 +428,8 @@ EdgeOut edgeCore(const Value &I, keel::ArrayRef<Value> opts, keel::usize nOut, k
             res.thresh = Value::scalar(usedLo, mr);
         }
     }
-    if (nOut >= 3u) res.gv = Value::fromBuffer(Dims(H, W), gvBuf.as_ref(), gradT, mr);
-    if (nOut >= 4u) res.gh = Value::fromBuffer(Dims(H, W), ghBuf.as_ref(), gradT, mr);
+    if (nOut >= 3u) res.gv = fromBuffer(Dims(H, W), gvBuf.as_ref(), gradT, mr);
+    if (nOut >= 4u) res.gh = fromBuffer(Dims(H, W), ghBuf.as_ref(), gradT, mr);
     return res;
 }
 
@@ -521,8 +522,8 @@ void houghCore(const Value &BW, keel::f64 rho_res, const Value &theta_deg,
     H_out = Value::matrix(nrho, ntheta, ValueType::DOUBLE, mr);
     if (!hr.accumulator.empty())
         keel::copy_n(hr.accumulator.data(), hr.accumulator.size(), H_out.doubleDataMut());
-    T_out = Value::fromBuffer(Dims{1u, ntheta}, theta.as_ref(), ValueType::DOUBLE, mr);
-    R_out = Value::fromBuffer(Dims{1u, nrho}, hr.rho.as_ref(), ValueType::DOUBLE, mr);
+    T_out = fromBuffer(Dims{1u, ntheta}, theta.as_ref(), ValueType::DOUBLE, mr);
+    R_out = fromBuffer(Dims{1u, nrho}, hr.rho.as_ref(), ValueType::DOUBLE, mr);
 }
 
 Value houghpeaksCore(const Value &H, keel::usize numpeaks, keel::f64 threshold,

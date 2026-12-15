@@ -23,6 +23,7 @@
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/datatypes.hpp>
 
 namespace numkit::image {
 
@@ -410,8 +411,8 @@ Value bwboundariesCore(const Value &BW, keel::i32 conn, bool includeHoles,
     if (Aout) {
         const keel::usize E = bres.adj_children_1based.size();
         const keel::f64 M = keel::as<keel::f64>(totalB);
-        Value rVec = Value::fromBuffer(Dims(E, 1u), bres.adj_children_1based.as_ref(), ValueType::DOUBLE, scratch.allocator());
-        Value cVec = Value::fromBuffer(Dims(E, 1u), bres.adj_parents_1based.as_ref(), ValueType::DOUBLE, scratch.allocator());
+        Value rVec = fromBuffer(Dims(E, 1u), bres.adj_children_1based.as_ref(), ValueType::DOUBLE, scratch.allocator());
+        Value cVec = fromBuffer(Dims(E, 1u), bres.adj_parents_1based.as_ref(), ValueType::DOUBLE, scratch.allocator());
         Value vVec = Value::matrix(E, 1u, ValueType::LOGICAL, scratch.allocator());
         if (E > 0u) {
             keel::fill(keel::MutArrayRef<keel::u8>(vVec.logicalDataMut(), E), keel::u8{1u});
@@ -421,7 +422,7 @@ Value bwboundariesCore(const Value &BW, keel::i32 conn, bool includeHoles,
         *Aout = numkit::sparse(keel::ArrayRef<Value>(spArgs, 5u), mr);
     }
 
-    return Value::cellFromGrid(keel::as<keel::usize>(totalB), 1u, mr, [&](keel::usize k, keel::usize) -> Value {
+    return cellFromGrid(keel::as<keel::usize>(totalB), 1u, mr, [&](keel::usize k, keel::usize) -> Value {
         const keel::usize beg = bres.offsets[k];
         const keel::usize P = bres.offsets[k + 1] - beg;
         Value m = Value::matrix(P, 2, ValueType::DOUBLE, mr);
@@ -693,7 +694,7 @@ Value bwdistCore(const Value &BW, stem::image::DistanceMetric metric,
                 scratch.allocator()));
             outs[1] = keel::move(idxOut);
         }
-        return Value::fromBuffer(BW.dims(), dist.as_ref(), ValueType::SINGLE, mr);
+        return fromBuffer(BW.dims(), dist.as_ref(), ValueType::SINGLE, mr);
     }
 
     const keel::MatRef<keel::u8> fgMat(fg, H, W);
@@ -709,7 +710,7 @@ Value bwdistCore(const Value &BW, stem::image::DistanceMetric metric,
         keel::discard(stem::image::bwdist_chamfer_2d(
             fgMat, cm, keel::MutMatRef<keel::f64>(dist.as_mut_ref(), H, W)));
     }
-    Value distOut = Value::fromBuffer(Dims(H, W), dist.as_ref(), ValueType::SINGLE, mr);
+    Value distOut = fromBuffer(Dims(H, W), dist.as_ref(), ValueType::SINGLE, mr);
 
     if (outs.size() >= 2u) {
         Value idxOut = Value::matrix(H, W, ValueType::UINT32, mr);
@@ -763,8 +764,8 @@ Value fchcodeCore(const Value &bound, keel::Allocator *mr)
     }
     out.field("x0y0") = keel::move(xy0);
 
-    out.field("fcc") = Value::fromRow(cc.fcc.as_ref(), mr);
-    out.field("diff") = Value::fromRow(cc.diff.as_ref(), mr);
+    out.field("fcc") = fromRow(cc.fcc.as_ref(), mr);
+    out.field("diff") = fromRow(cc.diff.as_ref(), mr);
     return out;
 }
 
@@ -810,7 +811,7 @@ bwselectCore(const Value &BW, const Value &cols, const Value &rows, keel::i32 co
 
     keel::Array<keel::f64> idx_v(mr);
     stem::image::nonzero_indices_1based(keel::ArrayRef<keel::u8>(out.logicalData(), H * W), idx_v);
-    idx_out = Value::fromCol(idx_v.as_ref(), mr);
+    idx_out = fromCol(idx_v.as_ref(), mr);
     return keel::make_tuple(keel::move(out), keel::move(idx_out));
 }
 
