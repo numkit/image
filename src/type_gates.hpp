@@ -233,7 +233,7 @@ inline void requireUint32Packed(const Value &v, keel::StringRef fn)
 inline Value coerceToDoubleImage(const Value &v,
                                  keel::Allocator *mr = nullptr)
 {
-    return numkit::widenToFloat64(v, mr);
+    return numkit::coerce::widenToFloat64(v, mr);
 }
 
 /// @brief Binarise any real image to logical (nonzero → true) — the
