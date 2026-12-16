@@ -116,7 +116,7 @@ if(NOT TARGET stem::image)
     FetchContent_Declare(
         stem_image
         GIT_REPOSITORY https://github.com/stemcpp/image.git
-        GIT_TAG        b4b67383291ef0aee08c3c90bb5a0b6a65aa325e
+        GIT_TAG        455d18bbb732df29c4a6ebde9431b9b69a4c7f51
     )
     FetchContent_MakeAvailable(stem_image)
 endif()
@@ -140,7 +140,7 @@ if(NOT TARGET keel::compress)
     FetchContent_Declare(
         keel_compress
         GIT_REPOSITORY https://github.com/keelcpp/compress.git
-        GIT_TAG        main
+        GIT_TAG        2e821b082a5b7694d65714ae9118f0d7594fbdc8
     )
     FetchContent_MakeAvailable(keel_compress)
 endif()
@@ -174,7 +174,7 @@ if(NOT TARGET keel::dicom)
     FetchContent_Declare(
         keel_dicom
         GIT_REPOSITORY https://github.com/keelcpp/dicom.git
-        GIT_TAG        32c9de3147822f52cd3f2b6b90386dcaf17847ca
+        GIT_TAG        c53c29e9b7d49e865dc57277c8bebe9bcb747c2b
     )
     FetchContent_MakeAvailable(keel_dicom)
 endif()
