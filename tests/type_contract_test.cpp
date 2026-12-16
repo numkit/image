@@ -8,7 +8,7 @@
 // class gates in src/type_gates.hpp.
 
 #include <numkit/bundle/standard_engine.hpp>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <numkit/value/error.hpp>
 #include <gtest/gtest.h>
 

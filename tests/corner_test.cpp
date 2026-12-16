@@ -6,7 +6,7 @@
 // Fixes bugs/image/corner.md.
 
 #include <numkit/bundle/standard_engine.hpp>
-#include <numkit/core/engine.hpp>
+#include <numkit/engine/engine.hpp>
 #include <gtest/gtest.h>
 
 class CornerTest : public ::testing::Test {

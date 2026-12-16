@@ -15,8 +15,8 @@ include(FetchContent)
 
 # Fast-path: reuse prebuilt foundation libraries from ../numkit/build when available
 set(_numkit_prebuilt_dir "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build")
-find_library(_numkit_lib_value NAMES numkit_value PATHS "${_numkit_prebuilt_dir}/_deps/numkit_value" "${_numkit_prebuilt_dir}/_deps/numkit_value/Release" NO_DEFAULT_PATH)
-find_library(_numkit_lib_sys   NAMES numkit_sys   PATHS "${_numkit_prebuilt_dir}/_deps/numkit_sys"   "${_numkit_prebuilt_dir}/_deps/numkit_sys/Release"   NO_DEFAULT_PATH)
+find_library(_numkit_lib_value NAMES numkit_value PATHS "${_numkit_prebuilt_dir}/_deps/engine_value" "${_numkit_prebuilt_dir}/_deps/engine_value/Release" NO_DEFAULT_PATH)
+find_library(_numkit_lib_sys   NAMES numkit_sys   PATHS "${_numkit_prebuilt_dir}/_deps/engine_sys"   "${_numkit_prebuilt_dir}/_deps/engine_sys/Release"   NO_DEFAULT_PATH)
 find_library(_numkit_lib_hwy   NAMES hwy          PATHS "${_numkit_prebuilt_dir}/_deps/highway-build" "${_numkit_prebuilt_dir}/_deps/highway-build/Release" NO_DEFAULT_PATH)
 
 if(NOT TARGET numkit_value AND _numkit_lib_value AND _numkit_lib_sys AND _numkit_lib_hwy AND EXISTS "${_numkit_prebuilt_dir}/_deps/highway-src/hwy/highway.h")
@@ -48,7 +48,7 @@ endif()
 if(NOT TARGET numkit_value)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../value/CMakeLists.txt")
         message(STATUS "Using local numkit/value from ${CMAKE_CURRENT_SOURCE_DIR}/../value")
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../value" _deps/numkit_value)
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../value" _deps/engine_value)
     else()
         FetchContent_Declare(
             numkit_value
@@ -70,7 +70,7 @@ endif()
 if(NOT TARGET numkit_sys)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../sys/CMakeLists.txt")
         message(STATUS "Using local numkit/sys from ${CMAKE_CURRENT_SOURCE_DIR}/../sys")
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sys" _deps/numkit_sys)
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sys" _deps/engine_sys)
     else()
         FetchContent_Declare(
             numkit_sys
@@ -85,7 +85,7 @@ endif()
 if(NOT TARGET numkit_dsp)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../dsp/CMakeLists.txt")
         message(STATUS "Using local numkit/dsp from ${CMAKE_CURRENT_SOURCE_DIR}/../dsp")
-        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../dsp" _deps/numkit_dsp)
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../dsp" _deps/engine_dsp)
     else()
         FetchContent_Declare(
             numkit_dsp
@@ -270,15 +270,15 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         else()
             set(NUMKIT_BUILD_CLI OFF CACHE BOOL "" FORCE)
             set(NUMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/CMakeLists.txt")
-                add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../numkit" _deps/numkit)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/CMakeLists.txt")
+                add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../engine" _deps/engine)
             else()
                 FetchContent_Declare(
-                    numkit_core
-                    GIT_REPOSITORY https://github.com/numkit/numkit.git
+                    numkit_engine
+                    GIT_REPOSITORY https://github.com/numkit/engine.git
                     GIT_TAG main
                 )
-                FetchContent_MakeAvailable(numkit_core)
+                FetchContent_MakeAvailable(numkit_engine)
             endif()
             set(NUMKIT_BUILD_TESTS ON CACHE BOOL "" FORCE)
         endif()
@@ -289,7 +289,7 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             add_library(GTest::gtest STATIC IMPORTED)
             set_target_properties(GTest::gtest PROPERTIES
                 IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/lib/Release/gtest.lib"
-                INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/_deps/googletest-src/googletest/include"
+                INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src/googletest/include"
             )
             add_library(GTest::gtest_main STATIC IMPORTED)
             set_target_properties(GTest::gtest_main PROPERTIES
@@ -300,8 +300,8 @@ if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
             set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
             set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/_deps/googletest-src/CMakeLists.txt")
-                set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/_deps/googletest-src" CACHE PATH "" FORCE)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src/CMakeLists.txt")
+                set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src" CACHE PATH "" FORCE)
             endif()
             FetchContent_Declare(
                 googletest
