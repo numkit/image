@@ -30,7 +30,7 @@ void validate_image_and_mask(const Value &A, const Value &mask,
                              keel::usize &H, keel::usize &W,
                              keel::Array<keel::u8> &maskFlat,
                              keel::Allocator *alloc,
-                             const char *fn)
+                             keel::StringRef fn)
 {
     if (!A.dims().is3D() || A.dims().pages() != 3)
         throw Error(keel::format("{}: input must be H×W×3", fn),
@@ -64,7 +64,7 @@ Value make_row3(stem::image::Color3 c, keel::Allocator *mr)
 }
 
 void parse_illum_nv(argcheck::ArgParser &ap, bool allow_norm, Value &mask,
-                    keel::f64 &norm_exp, const char *fn)
+                    keel::f64 &norm_exp, keel::StringRef fn)
 {
     ap.forEachRawNvPair([&](keel::StringRef name, const Value &val) {
         if (name.equals_ignore_ascii_case("mask")) {

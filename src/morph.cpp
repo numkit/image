@@ -1120,7 +1120,7 @@ namespace {
 
 Value bwlookupCore(const Value &BW, const Value &lut, bool allowLogicalOut, keel::Allocator *mr)
 {
-    const char *fn = allowLogicalOut ? "applylut" : "bwlookup";
+    const keel::StringRef fn = allowLogicalOut ? "applylut" : "bwlookup";
     internal::requireImageClass(BW, fn, "BW", 1, internal::ImgClasses::AnyNumericReal);
     keel::usize n = 0u;
     const keel::i32 status = stem::image::validate_applylut_length(lut.numel(), n);

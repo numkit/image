@@ -42,7 +42,7 @@ keel::Array<keel::u8> extract_bw(const Value &BW, keel::Allocator *mr)
     return coerce::toLogicalArray(BW, mr);
 }
 
-stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method, const char *fn)
+stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method, keel::StringRef fn)
 {
     if (method == "sobel")        return stem::image::GradientMethod::Sobel;
     if (method == "prewitt")      return stem::image::GradientMethod::Prewitt;

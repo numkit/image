@@ -73,7 +73,7 @@ Value graycopropsCompute(const Value &G, const Value &p1, const Value &p2, const
     auto addProp = [&](keel::StringRef raw) {
         keel::String lo = keel::String::from(raw);
         lo.to_ascii_lower_in_place();
-        auto pushUnique = [&](const char *canon, bool &flag) {
+        auto pushUnique = [&](keel::StringRef canon, bool &flag) {
             if (!flag) {
                 flag = true;
                 reqOrder.push_back(keel::String::from(canon, mr));

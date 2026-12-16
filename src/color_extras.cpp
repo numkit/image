@@ -162,7 +162,7 @@ cmunique_core_idx0(keel::ArrayRef<keel::usize> idx_in, keel::usize H, keel::usiz
 }
 
 stem::image::WideColorSpace parse_wide_cs(keel::i32 bits_per_sample, keel::StringRef color_space,
-                                          keel::StringRef linearization, const char *fn)
+                                          keel::StringRef linearization, keel::StringRef fn)
 {
     const bool is_bt2020 = (color_space.equals_ignore_ascii_case("bt.2020")
                             || color_space.equals_ignore_ascii_case("bt2020"));
@@ -1060,9 +1060,9 @@ Value imfuse(const Value &A, const Value &B, keel::ArrayRef<Value> opts, keel::A
     keel::usize optStart = 0u;
     if (optStart < opts.size() && opts[optStart].isText()) {
         keel::String m = opts[optStart].toString();
-        static constexpr keel::StaticArray<const char *, 5> mset{
+        static constexpr keel::StaticArray<keel::StringRef, 5> mset{
             "falsecolor", "blend", "diff", "checkerboard", "montage"};
-        const bool is_method = keel::any_of(mset, [&](const char *mm) noexcept { return m == mm; });
+        const bool is_method = keel::any_of(mset, [&](keel::StringRef mm) noexcept { return m == mm; });
         const bool is_nv = m.as_ref().equals_ignore_ascii_case("scaling") ||
                            m.as_ref().equals_ignore_ascii_case("colorchannels");
         if (is_method) {

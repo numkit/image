@@ -67,7 +67,7 @@ Value readGifViaKeel(const keel::u8 *data, keel::usize len,
     return out;
 }
 
-const char *colorTypeFromChannels(keel::i32 c) {
+keel::StringRef colorTypeFromChannels(keel::i32 c) {
     switch (c) {
         case 1: return "grayscale";
         case 2: return "grayscalealpha";

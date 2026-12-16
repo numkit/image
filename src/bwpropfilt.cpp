@@ -10,6 +10,7 @@
 #include <keel/format.h>
 #include <stem/image.h>
 #include <keel/memory.h>
+#include <keel/ref.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
 
@@ -41,7 +42,7 @@ struct CCInfoBPF {
     keel::Array<keel::usize> comp_offsets;
 };
 
-CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
+CCInfoBPF parse_cc(const Value &CC, keel::StringRef fn, keel::Allocator *mr)
 {
     CCInfoBPF info;
     info.pixel_rows = keel::Array<keel::i32>(mr);
@@ -51,7 +52,7 @@ CCInfoBPF parse_cc(const Value &CC, const char *fn, keel::Allocator *mr)
         throw Error(keel::format("{}: CC must be a 1×1 struct", fn),
                     0, 0, fn, "", keel::format("numkit:{}:notStruct", fn));
     const auto &el = structs::arrayElem(CC, 0);
-    auto need = [&](const char *name) -> const Value & {
+    auto need = [&](keel::StringRef name) -> const Value & {
         const Value *v = el.get(name);
         if (!v)
             throw Error(keel::format("{}: CC missing '{}'", fn, name),

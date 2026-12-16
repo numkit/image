@@ -109,7 +109,7 @@ Value cast_score_value(keel::f64 v, ValueType originalClass, keel::Allocator *mr
                              ValueType::SINGLE, mr);
 }
 
-void validate_scale_weights(keel::ArrayRef<keel::f64> sw, keel::i32 num_scales, const char *fn) {
+void validate_scale_weights(keel::ArrayRef<keel::f64> sw, keel::i32 num_scales, keel::StringRef fn) {
     const keel::i32 err = stem::image::validate_scale_weights(sw, num_scales);
     if (err == 1)
         throw Error(keel::format("{}: length(ScaleWeights) must equal NumScales", fn),

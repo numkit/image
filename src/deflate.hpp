@@ -17,7 +17,7 @@ namespace numkit::image {
 
 namespace detail {
 
-[[noreturn]] inline void throwCompressError(const keel::Error &err, const char *fn)
+[[noreturn]] inline void throwCompressError(const keel::Error &err, keel::StringRef fn)
 {
     switch (err.code) {
         case keel::ErrorCode::EndOfFile:

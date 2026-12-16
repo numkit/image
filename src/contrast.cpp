@@ -215,7 +215,7 @@ Value stretchlimCore(const Value &I, keel::f64 low_tol, keel::f64 high_tol,
 }
 
 void parseAdjustBounds(const Value &v, keel::usize channels, keel::f64 lo[3], keel::f64 hi[3],
-                       bool checkStrictOrder, const char *errSuffix, const char *fn)
+                       bool checkStrictOrder, keel::StringRef errSuffix, keel::StringRef fn)
 {
     if (!v.isNumeric() || v.isComplex())
         throw Error(keel::format("{}: intensity bounds must be real numeric", fn),
@@ -252,7 +252,7 @@ void parseAdjustBounds(const Value &v, keel::usize channels, keel::f64 lo[3], ke
 }
 
 Value imadjustCore(const Value &I, const Value &lowHighIn, const Value &lowHighOut,
-                   const Value &gammaVal, bool allowRgb, const char *fn, keel::Allocator *mr)
+                   const Value &gammaVal, bool allowRgb, keel::StringRef fn, keel::Allocator *mr)
 {
     internal::requireImageClass(I, fn, "I", 1, internal::ImgClasses::FloatInt);
     const auto &d = I.dims();
@@ -600,7 +600,7 @@ Value imquantizeCore(const Value &I, const Value &levels, keel::Allocator *mr)
 Value imhistmatchCore(const Value &I, const Value &ref, keel::i32 nbins,
                       bool isPolynomial, bool allowRgb, Value *hgramOut, keel::Allocator *mr)
 {
-    const char *fn = allowRgb ? "imhistmatch" : "imhistmatchn";
+    const keel::StringRef fn = allowRgb ? "imhistmatch" : "imhistmatchn";
     internal::requireImageClass(I, fn, "A", 1, internal::ImgClasses::FloatInt);
     internal::requireImageClass(ref, fn, "ref", 2, internal::ImgClasses::FloatInt);
     keel::unused(isPolynomial);
@@ -823,7 +823,7 @@ void imhist(const Value &I, const Value &nOpt, keel::MutArrayRef<Value> outs, ke
 
 namespace {
 
-void parseHistmatchArgs(keel::ArrayRef<Value> opts, const char *fn,
+void parseHistmatchArgs(keel::ArrayRef<Value> opts, keel::StringRef fn,
                         keel::i32 &nbins, bool &isPolynomial)
 {
     nbins = 64;
@@ -967,7 +967,7 @@ Value adapthisteq(const Value &I, keel::ArrayRef<Value> optsArgs, keel::Allocato
 
 namespace {
 
-keel::i32 parseOddPosInt(keel::f64 d, const char *name, const char *fn)
+keel::i32 parseOddPosInt(keel::f64 d, keel::StringRef name, keel::StringRef fn)
 {
     if (!keel::is_finite(d) || d < 1.0 || d != keel::floor(d) ||
         (keel::as<keel::i64>(d) % 2) == 0) {

@@ -239,7 +239,7 @@ void checkMedfilt3Args(const Value &V, keel::i32 M, keel::i32 N, keel::i32 P)
                     0, 0, "medfilt3", "", "numkit:medfilt3:size");
 }
 
-detail::PadMode parseFilterPaddingNv(const Value &v, const char *fn, keel::f64 &padValue)
+detail::PadMode parseFilterPaddingNv(const Value &v, keel::StringRef fn, keel::f64 &padValue)
 {
     padValue = 0.0;
     if (v.isText()) {
@@ -261,7 +261,7 @@ detail::PadMode parseFilterPaddingNv(const Value &v, const char *fn, keel::f64 &
     return detail::PadMode::Constant;
 }
 
-void parseFilterDomainNv(const Value &v, const char *fn)
+void parseFilterDomainNv(const Value &v, keel::StringRef fn)
 {
     if (!v.isText())
         throw Error(keel::format("{}: FilterDomain must be a string", fn),
@@ -274,7 +274,7 @@ void parseFilterDomainNv(const Value &v, const char *fn)
 }
 
 template <keel::usize MaxN>
-void parseOddPositiveIntVec(const Value &v, const char *fn, const char *errId,
+void parseOddPositiveIntVec(const Value &v, keel::StringRef fn, keel::StringRef errId,
                             keel::i32 (&out)[MaxN])
 {
     if (!v.isNumeric() || v.isComplex() || (v.numel() != 1u && v.numel() != MaxN))
@@ -297,7 +297,7 @@ void parseOddPositiveIntVec(const Value &v, const char *fn, const char *errId,
 }
 
 template <keel::usize MaxN>
-void parsePositiveRealVec(const Value &v, const char *fn, const char *errId,
+void parsePositiveRealVec(const Value &v, keel::StringRef fn, keel::StringRef errId,
                           keel::f64 (&out)[MaxN])
 {
     if (!v.isNumeric() || v.isComplex() || (v.numel() != 1u && v.numel() != MaxN))

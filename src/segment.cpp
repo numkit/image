@@ -10,6 +10,7 @@
 #include <keel/format.h>
 #include <keel/math.h>
 #include <keel/memory.h>
+#include <keel/ref.h>
 #include <keel/static_array.h>
 #include <numkit/image.hpp>
 #include "type_gates.hpp"
@@ -26,7 +27,7 @@ namespace numkit::image {
 
 namespace {
 
-void requireSameShape(const Value &A, const Value &B, const char *fn)
+void requireSameShape(const Value &A, const Value &B, keel::StringRef fn)
 {
     if (A.numel() != B.numel() || A.dims().rows() != B.dims().rows()
         || A.dims().cols() != B.dims().cols())
@@ -34,7 +35,7 @@ void requireSameShape(const Value &A, const Value &B, const char *fn)
                     0, 0, fn, "", "numkit:image:segment:shape");
 }
 
-stem::image::GeodesicMetric parseGeodesicMetric(keel::StringRef method, const char *fn)
+stem::image::GeodesicMetric parseGeodesicMetric(keel::StringRef method, keel::StringRef fn)
 {
     if (method == "cityblock")       return stem::image::GeodesicMetric::Cityblock;
     if (method == "chessboard")      return stem::image::GeodesicMetric::Chessboard;
@@ -45,7 +46,7 @@ stem::image::GeodesicMetric parseGeodesicMetric(keel::StringRef method, const ch
 }
 
 Value buildSeedVec(const Value &img, const Value &arg2, const Value &arg3, const Value &arg4,
-                   keel::String &methodOut, const char *fn, const char *arg2Name,
+                   keel::String &methodOut, keel::StringRef fn, keel::StringRef arg2Name,
                    keel::ArenaTemp &scratch, keel::Allocator *mr)
 {
     methodOut = keel::String::from("chessboard", scratch.allocator());

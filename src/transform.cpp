@@ -558,7 +558,7 @@ Value deconvwnrCorrCompute(const Value &I, const Value &PSF,
     const keel::usize P = is3 ? dI.pages() : 1;
     const keel::usize plane = H * W;
 
-    auto extract_acf = [&](const Value &acf, const char *name) -> keel::Array<keel::f64> {
+    auto extract_acf = [&](const Value &acf, keel::StringRef name) -> keel::Array<keel::f64> {
         if (acf.numel() == 1) {
             keel::Array<keel::f64> v(mr);
             v.push_back(acf.toScalar());

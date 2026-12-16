@@ -8,6 +8,7 @@
 #include <stem/image.h>
 #include <keel/memory.h>
 #include <keel/array.h>
+#include <keel/ref.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
 #include <keel/vmath.h>
@@ -165,7 +166,7 @@ void checkRgb2grayArgs(const Value &x)
                     "numkit:rgb2gray:size");
 }
 
-bool parseIndexedFlag(const Value &opt, const char *fn)
+bool parseIndexedFlag(const Value &opt, keel::StringRef fn)
 {
     if (opt.isUnset()) return false;
     if (!opt.isText()) {
@@ -184,7 +185,7 @@ Value allocLike(const Value &x, ValueType target, keel::Allocator *mr)
                         : Value::forDimsUninit(x.dims(), target, mr);
 }
 
-Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel::Allocator *mr)
+Value indexedToFloatImpl(const Value &x, ValueType target, keel::StringRef fn, keel::Allocator *mr)
 {
     if (x.isComplex())
         throw Error(keel::format("{}: indexed image must be real", fn),
@@ -221,7 +222,7 @@ Value indexedToFloatImpl(const Value &x, ValueType target, const char *fn, keel:
     return fromBuffer(x.dims(), tmp.as_ref(), ValueType::SINGLE, mr);
 }
 
-Value indexedToUintImpl(const Value &x, ValueType target, const char *fn, keel::Allocator *mr)
+Value indexedToUintImpl(const Value &x, ValueType target, keel::StringRef fn, keel::Allocator *mr)
 {
     if (x.isComplex())
         throw Error(keel::format("{}: indexed image must be real", fn),
@@ -478,8 +479,8 @@ Value iptnum2ordinal(const Value &num, keel::Allocator *mr)
     const keel::f64 n = num.toScalar();
     checkIptnum2ordinalArgs(n);
 
-    static const char *kWords[] = {
-        nullptr,    "first",      "second",   "third",
+    static constexpr keel::StringRef kWords[] = {
+        "",         "first",      "second",   "third",
         "fourth",   "fifth",      "sixth",    "seventh",
         "eighth",   "ninth",      "tenth",    "eleventh",
         "twelfth",  "thirteenth", "fourteenth","fifteenth",
@@ -494,7 +495,7 @@ Value iptnum2ordinal(const Value &num, keel::Allocator *mr)
     } else {
         s = keel::format("{}", ll);
         const char last = s.back();
-        const char *suffix = "th";
+        keel::StringRef suffix = "th";
         if      (last == '1') suffix = "st";
         else if (last == '2') suffix = "nd";
         else if (last == '3') suffix = "rd";

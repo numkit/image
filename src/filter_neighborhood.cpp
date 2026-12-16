@@ -43,7 +43,7 @@ inline stem::image::PadMode toStemPad(detail::PadMode m) noexcept
 
 keel::Array<keel::u8> unpackDomain3(const Value &domain, bool is3dVol,
                                     keel::usize &domH, keel::usize &domW, keel::usize &domD,
-                                    const char *fn, keel::Allocator *alloc)
+                                    keel::StringRef fn, keel::Allocator *alloc)
 {
     if (domain.numel() == 0u) {
         domH = 3u;
@@ -69,7 +69,7 @@ keel::Array<keel::u8> unpackDomain3(const Value &domain, bool is3dVol,
 
 keel::Array<keel::u8> unpackDomain(const Value &domain, keel::usize defaultSz,
                                    keel::usize &domH, keel::usize &domW,
-                                   const char *fn, keel::Allocator *alloc)
+                                   keel::StringRef fn, keel::Allocator *alloc)
 {
     if (domain.numel() == 0u) {
         domH = defaultSz;

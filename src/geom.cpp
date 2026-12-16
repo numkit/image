@@ -281,8 +281,8 @@ Value imcrop3Core(const Value &V, const Value &cuboid, keel::Allocator *mr)
     });
 }
 
-stem::image::RotateInterp parseRotateInterp(keel::StringRef m, const char *fn = "imrotate",
-                                             const char *errId = "numkit:imrotate:method")
+stem::image::RotateInterp parseRotateInterp(keel::StringRef m, keel::StringRef fn = "imrotate",
+                                             keel::StringRef errId = "numkit:imrotate:method")
 {
     if (methodIsNearest(m)) return stem::image::RotateInterp::Nearest;
     if (m.is_one_of_ignore_ascii_case({"bilinear", "linear", "bil"}))

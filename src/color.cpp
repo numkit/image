@@ -10,6 +10,7 @@
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/math.h>
+#include <keel/ref.h>
 #include <stem/image.h>
 #include <keel/string.h>
 #include <numkit/image.hpp>
@@ -42,7 +43,7 @@ struct Layout {
     bool is_3d;
 };
 
-Layout detect_layout(const Value &x, const char *fn) {
+Layout detect_layout(const Value &x, keel::StringRef fn) {
     const auto &d = x.dims();
     Layout lay{};
     if (d.is3D() && d.pages() == 3) {
@@ -70,7 +71,7 @@ Value alloc_out_double(const Layout &lay, keel::Allocator *mr) {
 }
 
 template <typename PlanarFn>
-Value planar_transform_unit(const Value &x, const char *fn, PlanarFn planar_fn,
+Value planar_transform_unit(const Value &x, keel::StringRef fn, PlanarFn planar_fn,
                             keel::Allocator *mr) {
     auto lay = detect_layout(x, fn);
     Value out = alloc_out_double(lay, mr);
@@ -90,7 +91,7 @@ Value planar_transform_unit(const Value &x, const char *fn, PlanarFn planar_fn,
 }
 
 template <typename PlanarFn>
-Value planar_transform_raw(const Value &x, const char *fn, PlanarFn planar_fn,
+Value planar_transform_raw(const Value &x, keel::StringRef fn, PlanarFn planar_fn,
                            keel::Allocator *mr) {
     auto lay = detect_layout(x, fn);
     Value out = alloc_out_double(lay, mr);
@@ -106,7 +107,7 @@ Value planar_transform_raw(const Value &x, const char *fn, PlanarFn planar_fn,
     return out;
 }
 
-void checkColorLayoutArgs(const Value &x, const char *fn) {
+void checkColorLayoutArgs(const Value &x, keel::StringRef fn) {
     keel::discard(detect_layout(x, fn));
 }
 
@@ -145,7 +146,7 @@ struct CieOpts {
     ValueType outType = ValueType::DOUBLE;
 };
 
-stem::image::RgbColorSpace parseColorSpaceOpt(const Value &v, const char *fn,
+stem::image::RgbColorSpace parseColorSpaceOpt(const Value &v, keel::StringRef fn,
                                               bool allowLinearRgb, bool allowProPhoto)
 {
     if (!v.isText())
@@ -175,7 +176,7 @@ bool lookupNamedWhitepoint(keel::StringRef illum, keel::f64 wp[3])
     return false;
 }
 
-void parseWhitepointVal(const Value &v, const char *fn, keel::f64 wp[3])
+void parseWhitepointVal(const Value &v, keel::StringRef fn, keel::f64 wp[3])
 {
     if (v.isText()) {
         const keel::String s = v.toString();
@@ -196,7 +197,7 @@ void parseWhitepointVal(const Value &v, const char *fn, keel::f64 wp[3])
     wp[0] = wv[0]; wp[1] = wv[1]; wp[2] = wv[2];
 }
 
-ValueType parseOutputTypeOpt(const Value &v, const char *fn)
+ValueType parseOutputTypeOpt(const Value &v, keel::StringRef fn)
 {
     if (!v.isText())
         throw Error(keel::format("{}: OutputType must be a string", fn),
@@ -210,7 +211,7 @@ ValueType parseOutputTypeOpt(const Value &v, const char *fn)
                 0, 0, fn, "", keel::format("numkit:{}:outputtype", fn));
 }
 
-CieOpts parseCieOpts(keel::ArrayRef<Value> opts, const char *fn,
+CieOpts parseCieOpts(keel::ArrayRef<Value> opts, keel::StringRef fn,
                      bool allowColorSpace, bool allowWhitePoint,
                      bool allowOutputType, bool allowLinearRgb, bool allowProPhoto)
 {
@@ -234,7 +235,7 @@ CieOpts parseCieOpts(keel::ArrayRef<Value> opts, const char *fn,
 }
 
 template <typename Fn>
-Value runCiePlanarTransform(const Value &x, const char *fn, CieInputKind kind,
+Value runCiePlanarTransform(const Value &x, keel::StringRef fn, CieInputKind kind,
                             const CieOpts &cfg, Fn &&kernel, keel::Allocator *mr)
 {
     if (!x.isNumeric() || x.isComplex())
@@ -316,7 +317,7 @@ Value lab2rgb(const Value &x, keel::Allocator *mr) {
 
 namespace {
 
-keel::i32 parseColormapLen(const Value &n, const char *fn) {
+keel::i32 parseColormapLen(const Value &n, keel::StringRef fn) {
     if (n.isUnset() || n.isEmpty()) return 256;
     if (n.numel() != 1u)
         throw Error(keel::format("{}: N must be a scalar integer", fn),
@@ -470,7 +471,7 @@ namespace {
 // linear) and N×3 matrices. Returns the data flattened into a
 // keel::Array<f64> of length 3*N (row-major: per-colour triple
 // stored consecutively).
-keel::Array<keel::f64> rgb_rows(const Value &v, const char *name) {
+keel::Array<keel::f64> rgb_rows(const Value &v, keel::StringRef name) {
     const auto &d = v.dims();
     const keel::usize H = d.rows();
     const keel::usize W = d.cols();
@@ -498,7 +499,7 @@ struct LabLayout {
     bool is_3d;
 };
 
-LabLayout detect_lab_layout(const Value &v, const char *fn) {
+LabLayout detect_lab_layout(const Value &v, keel::StringRef fn) {
     const auto &d = v.dims();
     LabLayout L{};
     if (d.is3D() && d.pages() == 3) {
@@ -516,7 +517,7 @@ LabLayout detect_lab_layout(const Value &v, const char *fn) {
     return L;
 }
 
-void checkLabLayoutArgs(const Value &lab, const char *fn)
+void checkLabLayoutArgs(const Value &lab, keel::StringRef fn)
 {
     keel::discard(detect_lab_layout(lab, fn));
     const ValueType vt = lab.type();
@@ -849,7 +850,7 @@ Value prism (const Value &n, keel::Allocator *mr) { return build_colormap_value(
 Value lines (const Value &n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Lines,  parseColormapLen(n, "lines"),  mr); }
 Value bone  (const Value &n, keel::Allocator *mr) { return build_colormap_value(stem::image::ColormapKind::Bone,   parseColormapLen(n, "bone"),   mr); }
 
-Value runLinTransform(const Value &A, const char *fn, bool toLinear,
+Value runLinTransform(const Value &A, keel::StringRef fn, bool toLinear,
                       keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
     argcheck::checkNargin(1u + opts.size(), 1u, 5u, fn);

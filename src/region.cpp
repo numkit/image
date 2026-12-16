@@ -60,14 +60,14 @@ struct CCInfo {
     const Value *pixList = nullptr;
 };
 
-CCInfo parse_cc(const Value &CC, const char *fn)
+CCInfo parse_cc(const Value &CC, keel::StringRef fn)
 {
     CCInfo info;
     if (!CC.isStruct() || CC.numel() != 1)
         throw Error(keel::format("{}: CC must be a 1×1 struct from bwconncomp", fn),
                     0, 0, fn, "", keel::format("numkit:{}:notStruct", fn));
     const auto &el = structs::arrayElem(CC, 0);
-    auto need = [&](const char *name) -> const Value & {
+    auto need = [&](keel::StringRef name) -> const Value & {
         const Value *v = el.get(name);
         if (!v)
             throw Error(keel::format("{}: CC missing field '{}'", fn, name), 0, 0, fn, "",
@@ -455,7 +455,7 @@ Value regionpropsCore(const Value &BW_or_L_in, keel::ArrayRef<keel::String> prop
     const keel::usize W = BW_or_L.dims().cols();
     const keel::usize N = H * W;
 
-    auto contains = [&](const char *p) {
+    auto contains = [&](keel::StringRef p) {
         return keel::any_of(propsIn, [&](const keel::String &q) {
             return q.equals_ignore_ascii_case(p);
         });

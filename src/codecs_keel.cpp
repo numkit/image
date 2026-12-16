@@ -146,7 +146,7 @@ struct PackedImageBuffer {
 };
 
 PackedImageBuffer packStandardImage(const Value &A, bool allowU16, bool allow4Ch,
-                                    const char *chErrMsg, const char *chErrId) {
+                                    keel::StringRef chErrMsg, keel::StringRef chErrId) {
     const keel::usize H = A.dims().rows();
     const keel::usize W = A.dims().cols();
     if (H == 0 || W == 0) {
@@ -241,7 +241,7 @@ PackedImageBuffer packTiffImage(const Value &A) {
     return out;
 }
 
-keel::Array<keel::u8> loadFileBytes(keel::StringRef path, const char *who) {
+keel::Array<keel::u8> loadFileBytes(keel::StringRef path, keel::StringRef who) {
     auto res = keel::fs_read_file(path);
     if (!res.is_ok()) {
         throw Error(keel::format("{}: cannot open '{}'", who, path),

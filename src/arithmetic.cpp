@@ -10,6 +10,7 @@
 #include <keel/core.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
+#include <keel/ref.h>
 #include <keel/string.h>
 #include <stem/image.h>
 #include <numkit/image.hpp>
@@ -26,7 +27,7 @@ namespace numkit::image {
 
 namespace {
 
-void checkImarithClass(const Value &x, const char *fn)
+void checkImarithClass(const Value &x, keel::StringRef fn)
 {
     const ValueType t = x.type();
     if (!isFloatType(t) && t != ValueType::LOGICAL && !internal::isStdImageIntClass(t))
@@ -34,7 +35,7 @@ void checkImarithClass(const Value &x, const char *fn)
                     keel::format("numkit:{}:badtype", fn));
 }
 
-ValueType classFromString(const Value &v, const char *fn)
+ValueType classFromString(const Value &v, keel::StringRef fn)
 {
     if (!v.isText())
         throw Error(keel::format("{}: output class must be a string", fn),
@@ -51,7 +52,7 @@ ValueType classFromString(const Value &v, const char *fn)
 }
 
 Value binop(const Value &x, const Value &y, stem::image::ArithOp op,
-            const Value &outClassOpt, const char *fn, keel::Allocator *mr)
+            const Value &outClassOpt, keel::StringRef fn, keel::Allocator *mr)
 {
     if ((!x.isNumeric() && !x.isLogical()) || x.isComplex() ||
         (!y.isNumeric() && !y.isLogical()) || y.isComplex())
