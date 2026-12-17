@@ -13,35 +13,9 @@ endif()
 
 include(FetchContent)
 
-# Fast-path: reuse prebuilt foundation libraries from ../numkit/build when available
-set(_numkit_prebuilt_dir "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build")
-find_library(_numkit_lib_value NAMES numkit_value PATHS "${_numkit_prebuilt_dir}/_deps/engine_value" "${_numkit_prebuilt_dir}/_deps/engine_value/Release" NO_DEFAULT_PATH)
-find_library(_numkit_lib_sys   NAMES numkit_sys   PATHS "${_numkit_prebuilt_dir}/_deps/engine_sys"   "${_numkit_prebuilt_dir}/_deps/engine_sys/Release"   NO_DEFAULT_PATH)
-find_library(_numkit_lib_hwy   NAMES hwy          PATHS "${_numkit_prebuilt_dir}/_deps/highway-build" "${_numkit_prebuilt_dir}/_deps/highway-build/Release" NO_DEFAULT_PATH)
-
-if(NOT TARGET numkit_value AND _numkit_lib_value AND _numkit_lib_sys AND _numkit_lib_hwy AND EXISTS "${_numkit_prebuilt_dir}/_deps/highway-src/hwy/highway.h")
-    message(STATUS "Using prebuilt foundation libraries from ${_numkit_prebuilt_dir}")
-    find_package(Threads REQUIRED)
-    add_library(numkit_value STATIC IMPORTED GLOBAL)
-    set_target_properties(numkit_value PROPERTIES
-        IMPORTED_LOCATION "${_numkit_lib_value}"
-        INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../value/include"
-    )
-    add_library(numkit::value ALIAS numkit_value)
-
-    add_library(numkit_sys STATIC IMPORTED GLOBAL)
-    set_target_properties(numkit_sys PROPERTIES
-        IMPORTED_LOCATION "${_numkit_lib_sys}"
-        INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../sys/include"
-        INTERFACE_LINK_LIBRARIES "numkit_value"
-    )
-    add_library(numkit::sys ALIAS numkit_sys)
-
-    add_library(hwy STATIC IMPORTED GLOBAL)
-    set_target_properties(hwy PROPERTIES
-        IMPORTED_LOCATION "${_numkit_lib_hwy}"
-        INTERFACE_INCLUDE_DIRECTORIES "${_numkit_prebuilt_dir}/_deps/highway-src"
-    )
+# Installed NumKit SDK fast-path (via CMAKE_PREFIX_PATH=<prefix>)
+if(NOT TARGET numkit_value)
+    find_package(numkitSdk QUIET CONFIG)
 endif()
 
 # Dependency: numkit/value
@@ -238,12 +212,12 @@ endif()
 if(APPLE)
     set_target_properties(numkit_image PROPERTIES
         BUILD_RPATH "@loader_path;@loader_path/..;@loader_path/../../lib;@loader_path/../../../lib"
-        INSTALL_RPATH "@loader_path;@loader_path/../lib"
+        INSTALL_RPATH "@loader_path;@loader_path/../lib;@loader_path/../../lib"
     )
 elseif(UNIX)
     set_target_properties(numkit_image PROPERTIES
         BUILD_RPATH "$ORIGIN;$ORIGIN/..;$ORIGIN/../../lib;$ORIGIN/../../../lib"
-        INSTALL_RPATH "$ORIGIN;$ORIGIN/../lib"
+        INSTALL_RPATH "$ORIGIN;$ORIGIN/../lib;$ORIGIN/../../lib;$ORIGIN/../../lib64"
     )
 endif()
 
@@ -260,56 +234,37 @@ endif()
 if(NUMKIT_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
     if(NOT TARGET numkit)
-        if(MSVC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/Release/numkit.lib")
-            add_library(numkit STATIC IMPORTED)
-            set_target_properties(numkit PROPERTIES
-                IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/Release/numkit.lib"
-                INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/include"
-                INTERFACE_LINK_LIBRARIES "numkit_value;numkit_sys"
-            )
+        set(NUMKIT_BUILD_CLI OFF CACHE BOOL "" FORCE)
+        set(NUMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/CMakeLists.txt")
+            add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../engine" _deps/engine)
         else()
-            set(NUMKIT_BUILD_CLI OFF CACHE BOOL "" FORCE)
-            set(NUMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/CMakeLists.txt")
-                add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../engine" _deps/engine)
-            else()
-                FetchContent_Declare(
-                    numkit_engine
-                    GIT_REPOSITORY https://github.com/numkit/engine.git
-                    GIT_TAG main
-                )
-                FetchContent_MakeAvailable(numkit_engine)
-            endif()
-            set(NUMKIT_BUILD_TESTS ON CACHE BOOL "" FORCE)
+            FetchContent_Declare(
+                numkit_engine
+                GIT_REPOSITORY https://github.com/numkit/engine.git
+                GIT_TAG main
+            )
+            FetchContent_MakeAvailable(numkit_engine)
         endif()
+        if(TARGET numkit_engine AND NOT TARGET numkit)
+            add_library(numkit ALIAS numkit_engine)
+        endif()
+        set(NUMKIT_BUILD_TESTS ON CACHE BOOL "" FORCE)
     endif()
 
     if(NOT TARGET GTest::gtest_main)
-        if(MSVC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/lib/Release/gtest_main.lib")
-            add_library(GTest::gtest STATIC IMPORTED)
-            set_target_properties(GTest::gtest PROPERTIES
-                IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/lib/Release/gtest.lib"
-                INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src/googletest/include"
-            )
-            add_library(GTest::gtest_main STATIC IMPORTED)
-            set_target_properties(GTest::gtest_main PROPERTIES
-                IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../numkit/build/lib/Release/gtest_main.lib"
-                INTERFACE_LINK_LIBRARIES "GTest::gtest"
-            )
-        else()
-            set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-            set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
-            set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src/CMakeLists.txt")
-                set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src" CACHE PATH "" FORCE)
-            endif()
-            FetchContent_Declare(
-                googletest
-                GIT_REPOSITORY https://github.com/google/googletest.git
-                GIT_TAG v1.14.0
-            )
-            FetchContent_MakeAvailable(googletest)
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+        set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+        set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST "${CMAKE_CURRENT_SOURCE_DIR}/../engine/build/_deps/googletest-src" CACHE PATH "" FORCE)
         endif()
+        FetchContent_Declare(
+            googletest
+            GIT_REPOSITORY https://github.com/google/googletest.git
+            GIT_TAG v1.14.0
+        )
+        FetchContent_MakeAvailable(googletest)
     endif()
 
     file(GLOB IMAGE_TEST_SOURCES "tests/*_test.cpp")
