@@ -619,7 +619,7 @@ void gray2ind(const Value &I, const Value &nArg, keel::MutArrayRef<Value> outs, 
     keel::i32 n = (I.type() == ValueType::LOGICAL) ? 2 : 64;
     if (!nArg.isUnset() && !nArg.isEmpty()) {
         const keel::f64 nv = argcheck::expectedReal(nArg, 2, "n", "gray2ind");
-        argcheck::expectedInteger(nv, 2, "n", "gray2ind");
+        keel::discard(argcheck::expectedInteger(nv, 2, "n", "gray2ind"));
         argcheck::expectedBetween(nv, 1, 65536, 2, "n", "gray2ind");
         n = keel::as<keel::i32>(nv);
     }

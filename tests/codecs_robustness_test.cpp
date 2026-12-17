@@ -71,7 +71,7 @@ TEST(CodecsRobustnessTest, DeflateCorruptedAdler32) {
     // Corrupt Adler-32 checksum (last 4 bytes of zlib stream)
     compressed[compressed.size() - 1] ^= 0xFF;
 
-    EXPECT_THROW(zlibDecompress(compressed.data(), compressed.size(), 10), Error);
+    EXPECT_THROW(keel::discard(zlibDecompress(compressed.data(), compressed.size(), 10)), Error);
 }
 
 // ============================================================================
