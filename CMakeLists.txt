@@ -114,7 +114,7 @@ if(NOT TARGET keel::compress)
     FetchContent_Declare(
         keel_compress
         GIT_REPOSITORY https://github.com/keelcpp/compress.git
-        GIT_TAG        21f3f5c18a0b454f3a8269da788afc73bd475d0e
+        GIT_TAG        93ba6aaec6bdc513846422c5e07a59e2f0675d04
     )
     FetchContent_MakeAvailable(keel_compress)
 endif()
