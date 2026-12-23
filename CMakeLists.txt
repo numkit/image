@@ -33,7 +33,7 @@ if(NOT TARGET numkit_value)
     endif()
 endif()
 
-if(NOT TARGET numkit_value_c AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../value/src/c_api.cpp")
+if(NOT EMSCRIPTEN AND NOT NUMKIT_STATIC_PLUGINS AND NOT TARGET numkit_value_c AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../value/src/c_api.cpp")
     add_library(numkit_value_c SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../value/src/c_api.cpp")
     add_library(numkit::value_c ALIAS numkit_value_c)
     target_compile_definitions(numkit_value_c PRIVATE NUMKIT_VALUE_C_BUILD=1)
@@ -114,7 +114,7 @@ if(NOT TARGET keel::compress)
     FetchContent_Declare(
         keel_compress
         GIT_REPOSITORY https://github.com/keelcpp/compress.git
-        GIT_TAG        93ba6aaec6bdc513846422c5e07a59e2f0675d04
+        GIT_TAG        619ccd21306d6fb985cdc589a97aceb82b5df918
     )
     FetchContent_MakeAvailable(keel_compress)
 endif()
@@ -186,24 +186,45 @@ set(IMAGE_SOURCES
     src/type_convert.cpp
 )
 
-# Shared plugin module (single target, no intermediate *_core archive)
-add_library(numkit_image SHARED ${IMAGE_SOURCES})
-add_library(numkit::image ALIAS numkit_image)
+if(EMSCRIPTEN OR NUMKIT_STATIC_PLUGINS)
+    list(REMOVE_ITEM IMAGE_SOURCES src/c_api.cpp)
+    add_library(numkit_image STATIC ${IMAGE_SOURCES})
+    add_library(numkit::image ALIAS numkit_image)
+    target_compile_definitions(numkit_image
+        PUBLIC NUMKIT_IMAGE_STATIC=1
+        PRIVATE NUMKIT_PLUGIN_BUILD=1 NUMKIT_STATIC_PLUGIN=1
+    )
+    target_include_directories(numkit_image
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_link_libraries(numkit_image
+        PUBLIC numkit_value numkit_sys numkit_dsp
+        PRIVATE stem::image keel::dicom keel::imagefile keel::compress
+    )
+else()
+    # Shared plugin module (single target, no intermediate *_core archive)
+    add_library(numkit_image SHARED ${IMAGE_SOURCES})
+    add_library(numkit::image ALIAS numkit_image)
 
-target_compile_definitions(numkit_image PRIVATE NUMKIT_PLUGIN_BUILD=1)
+    target_compile_definitions(numkit_image PRIVATE NUMKIT_PLUGIN_BUILD=1)
 
-target_include_directories(numkit_image
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-)
+    target_include_directories(numkit_image
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
 
-target_link_libraries(numkit_image
-    PUBLIC numkit_value numkit_sys numkit_dsp numkit_value_c
-    PRIVATE stem::image keel::dicom keel::imagefile keel::compress
-)
+    target_link_libraries(numkit_image
+        PUBLIC numkit_value numkit_sys numkit_dsp numkit_value_c
+        PRIVATE stem::image keel::dicom keel::imagefile keel::compress
+    )
+endif()
 
 if(NUMKIT_WITH_SIMD)
     target_compile_definitions(numkit_image PUBLIC NUMKIT_WITH_SIMD=1)
