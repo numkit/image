@@ -831,8 +831,6 @@ keel::String lower(keel::StringRef s)
     return lo;
 }
 
-bool parseColorSpec(keel::StringRef name, keel::f64 rgb[3]); // forward within anonymous fallback -> moved to detail below
-
 } // namespace
 
 namespace detail {

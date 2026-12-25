@@ -138,13 +138,6 @@ void checkImresize3Args(const Value &V)
                     0, 0, "imresize3", "", "numkit:imresize3:shape");
 }
 
-void checkImresize3Scale(keel::f64 scale)
-{
-    if (!(scale > 0.0))
-        throw Error("imresize3: scale must be > 0",
-                    0, 0, "imresize3", "", "numkit:imresize3:scale");
-}
-
 } // anonymous
 
 namespace detail {

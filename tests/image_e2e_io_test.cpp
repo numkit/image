@@ -144,3 +144,40 @@ TEST_F(ImageE2EIoTest, PnmPpmPgmWorkflow) {
     EXPECT_EQ(structs::field(infoPgm, "Width").toScalar(), 2.0);
     EXPECT_EQ(structs::field(infoPgm, "Height").toScalar(), 2.0);
 }
+
+TEST_F(ImageE2EIoTest, WebpRgbAndAlphaWorkflow) {
+    eval(R"(
+        R = uint8([10 20 30; 40 50 60]);
+        G = uint8([70 80 90; 100 110 120]);
+        B = uint8([130 140 150; 160 170 180]);
+        RGB = cat(3, R, G, B);
+        imwrite(RGB, 'image.webp');
+        read_rgb = imread('image.webp');
+        info_rgb = imfinfo('image.webp');
+
+        A_ch = uint8([255 128 0; 64 192 255]);
+        imwrite(RGB, 'alpha.webp', 'Alpha', A_ch);
+        [read_a_rgb, read_a_map, read_a_alpha] = imread('alpha.webp');
+        info_alpha = imfinfo('alpha.webp');
+    )");
+
+    Value readRgb = eval("read_rgb;");
+    ASSERT_EQ(readRgb.dims().rows(), 2u);
+    ASSERT_EQ(readRgb.dims().cols(), 3u);
+    ASSERT_EQ(readRgb.dims().pages(), 3u);
+    EXPECT_EQ(eval("isequal(read_rgb, RGB);").toScalar(), 1.0);
+
+    Value infoRgb = eval("info_rgb;");
+    EXPECT_EQ(structs::field(infoRgb, "Format").toString(), "webp");
+    EXPECT_EQ(structs::field(infoRgb, "Width").toScalar(), 3.0);
+    EXPECT_EQ(structs::field(infoRgb, "Height").toScalar(), 2.0);
+    EXPECT_EQ(structs::field(infoRgb, "NumberOfChannels").toScalar(), 3.0);
+
+    EXPECT_EQ(eval("isequal(read_a_rgb, RGB);").toScalar(), 1.0);
+    EXPECT_EQ(eval("isempty(read_a_map);").toScalar(), 1.0);
+    EXPECT_EQ(eval("isequal(read_a_alpha, A_ch);").toScalar(), 1.0);
+
+    Value infoAlpha = eval("info_alpha;");
+    EXPECT_EQ(structs::field(infoAlpha, "Format").toString(), "webp");
+    EXPECT_EQ(structs::field(infoAlpha, "NumberOfChannels").toScalar(), 4.0);
+}

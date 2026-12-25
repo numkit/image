@@ -673,7 +673,7 @@ Value adaptthreshCore(const Value &I, keel::f64 sensitivity,
                     0, 0, "adaptthresh", "", "numkit:adaptthresh:sens");
 
     const auto &d = I.dims();
-    if (d.ndim() > 3u)
+    if (d.ndim() > 3)
         throw Error("adaptthresh: input must be 2-D or 3-D",
                     0, 0, "adaptthresh", "", "numkit:adaptthresh:shape");
     const keel::usize H = d.rows();
@@ -708,7 +708,7 @@ Value imflatfieldCore(const Value &I, keel::f64 sigma_r, keel::f64 sigma_c,
     const auto &d = I.dims();
     const keel::usize H = d.rows();
     const keel::usize W = d.cols();
-    const keel::usize pages = (d.ndim() > 2u) ? d.pages() : 1u;
+    const keel::usize pages = (d.ndim() > 2) ? d.pages() : 1u;
     const keel::usize N = I.numel();
 
     if (mask.numel() > 0 && (mask.dims().rows() != H || mask.dims().cols() != W))
@@ -758,7 +758,7 @@ Value wcodematCore(const Value &X, keel::i32 nb, keel::StringRef opt, keel::i32 
     const auto &d = X.dims();
     const keel::usize H = d.rows();
     const keel::usize W = d.cols();
-    const keel::usize P = (d.ndim() > 2u) ? d.pages() : 1u;
+    const keel::usize P = (d.ndim() > 2) ? d.pages() : 1u;
     Value out = Value::forDims(d, ValueType::DOUBLE, mr);
     const keel::usize N = X.numel();
     if (N == 0u) return out;

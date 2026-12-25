@@ -21,6 +21,7 @@
 #include "tga_codec.hpp"
 #include "pnm_codec.hpp"
 #include "tiff_codec.hpp"
+#include "webp_codec.hpp"
 
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
@@ -592,6 +593,120 @@ bool peekPnm(const keel::u8 *data, keel::usize len,
              keel::u32 &W, keel::u32 &H,
              keel::u16 &bitsPerSample, keel::u16 &channels) {
     return fillPeekInfo(keel::imagefile::peek_pnm(toRef(data, len)), W, H, bitsPerSample, channels);
+}
+
+// ============================================================================
+// WebP
+// ============================================================================
+
+Value readWebp(const keel::u8 *data, keel::usize len,
+               keel::Allocator *mr) {
+    auto res = keel::imagefile::decode_webp(toRef(data, len));
+    if (!res) {
+        throw Error("imread: failed to decode WebP",
+                    0, 0, "imread", "", "numkit:imread:webp");
+    }
+    return keelImageToValue(res.value(), mr);
+}
+
+WebpImreadResult readWebpForImread(const keel::u8 *data, keel::usize len,
+                                   keel::Allocator *mr) {
+    auto res = keel::imagefile::decode_webp(toRef(data, len));
+    if (!res) {
+        throw Error("imread: failed to decode WebP",
+                    0, 0, "imread", "", "numkit:imread:webp");
+    }
+    const auto &img = res.value();
+    WebpImreadResult out;
+    out.map = Value::matrix(0, 0, ValueType::DOUBLE, mr);
+
+    const keel::usize H = img.height;
+    const keel::usize W = img.width;
+    const keel::usize C = img.channels;
+    if (C == 2u || C == 4u) {
+        const ValueType vt = mapSampleType(img.sample_type);
+        const keel::usize elemBytes = keel::imagefile::sample_byte_size(img.sample_type);
+        const keel::usize planeBytes = H * W * elemBytes;
+        const keel::usize cColor = C - 1u;
+
+        Value full = keelImageToValue(img, mr, /*promoteGaToRgba=*/false);
+        const keel::u8 *srcBytes = typedBytesConst(full, vt);
+        out.image = (cColor == 1u) ? Value::matrix(H, W, vt, mr)
+                                   : Value::matrix3d(H, W, cColor, vt, mr);
+        out.alpha = Value::matrix(H, W, vt, mr);
+        keel::copy_n(srcBytes, cColor * planeBytes, typedBytesMut(out.image, vt));
+        keel::copy_n(srcBytes + cColor * planeBytes, planeBytes, typedBytesMut(out.alpha, vt));
+        return out;
+    }
+
+    out.image = keelImageToValue(img, mr, /*promoteGaToRgba=*/false);
+    out.alpha = Value::matrix(0, 0, ValueType::DOUBLE, mr);
+    return out;
+}
+
+keel::String writeWebpToBytes(const Value &A) {
+    auto packed = packStandardImage(
+        A, /*allowU16=*/false, /*allow4Ch=*/true,
+        "imwrite: input must be HxW or HxWx{1,3,4}", "numkit:imwrite:shape");
+    auto res = keel::imagefile::encode_webp(packed.view());
+    if (!res) {
+        throw Error("imwrite: failed to encode WebP",
+                    0, 0, "imwrite", "", "numkit:imwrite:webp");
+    }
+    return toKeelString(res.value());
+}
+
+keel::String writeWebpExToBytes(const Value &A, const Value &alpha) {
+    if (alpha.isUnset() || alpha.isEmpty()) {
+        return writeWebpToBytes(A);
+    }
+
+    const keel::usize H = A.dims().rows();
+    const keel::usize W = A.dims().cols();
+    if (H == 0u || W == 0u) {
+        throw Error("imwrite: empty image matrix",
+                    0, 0, "imwrite", "", "numkit:imwrite:empty");
+    }
+    const keel::usize C = (A.numel() == H * W) ? 1u : ((A.numel() == H * W * 3u) ? 3u : 0u);
+    if (C == 0u) {
+        throw Error("imwrite: 'Alpha' requires a 1-channel grayscale or 3-channel RGB image",
+                    0, 0, "imwrite", "", "numkit:imwrite:alphaColorShape");
+    }
+    if (alpha.dims().rows() != H || alpha.dims().cols() != W || alpha.numel() != H * W) {
+        throw Error("imwrite: 'Alpha' must be a 2-D matrix with the same H x W size as A",
+                    0, 0, "imwrite", "", "numkit:imwrite:alphaShape");
+    }
+
+    const Value A_conv = (A.type() == ValueType::UINT8) ? A : detail::im2uint8(A, nullptr);
+    const Value al_conv = (alpha.type() == ValueType::UINT8) ? alpha : detail::im2uint8(alpha, nullptr);
+    const keel::usize planeBytes = H * W;
+
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    keel::Array<keel::u8> planar((C + 1u) * planeBytes, 0u, scratch.allocator());
+    keel::copy_n(typedBytesConst(A_conv, ValueType::UINT8), C * planeBytes, planar.data());
+    keel::copy_n(typedBytesConst(al_conv, ValueType::UINT8), planeBytes, planar.data() + C * planeBytes);
+
+    PackedImageBuffer packed;
+    packed.width = keel::as<keel::u32>(W);
+    packed.height = keel::as<keel::u32>(H);
+    packed.channels = keel::as<keel::u16>(C + 1u);
+    packed.sampleType = keel::imagefile::SampleType::U8;
+    packed.bytes.resize((C + 1u) * planeBytes);
+    stem::image::planar_to_interleaved_bytes(
+        planar.as_ref(), H, W, C + 1u, 1u, packed.bytes.as_mut_ref());
+
+    auto res = keel::imagefile::encode_webp(packed.view());
+    if (!res) {
+        throw Error("imwrite: failed to encode WebP with Alpha",
+                    0, 0, "imwrite", "", "numkit:imwrite:webp");
+    }
+    return toKeelString(res.value());
+}
+
+bool peekWebp(const keel::u8 *data, keel::usize len,
+              keel::u32 &W, keel::u32 &H,
+              keel::u16 &bitsPerSample, keel::u16 &channels) {
+    return fillPeekInfo(keel::imagefile::peek_webp(toRef(data, len)), W, H, bitsPerSample, channels);
 }
 
 // ============================================================================

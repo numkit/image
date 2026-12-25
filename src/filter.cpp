@@ -172,7 +172,7 @@ void checkMedfilt2Args(const Value &I)
 {
     internal::requireImageClass(I, "medfilt2", "I", 1,
                                 internal::ImgClasses::FloatIntLog);
-    if (I.dims().ndim() > 2u)
+    if (I.dims().ndim() > 2)
         throw Error("medfilt2: input must be 2-D",
                     0, 0, "medfilt2", "", "numkit:medfilt2:expected2D");
 }
@@ -181,7 +181,7 @@ void checkImsharpenArgs(const Value &I, keel::f64 radius, keel::f64 amount, keel
 {
     internal::requireImageClass(I, "imsharpen", "I", 1,
                                 internal::ImgClasses::FloatInt);
-    if (I.dims().ndim() > 3u || (I.dims().is3D() && I.dims().pages() != 3u))
+    if (I.dims().ndim() > 3 || (I.dims().is3D() && I.dims().pages() != 3u))
         throw Error("imsharpen: input must be 2-D grayscale or M-by-N-by-3 RGB",
                     0, 0, "imsharpen", "", "numkit:imsharpen:dim");
     if (!keel::is_finite(radius) || !(radius > 0.0))

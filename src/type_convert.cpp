@@ -420,7 +420,7 @@ Value rgb2gray(const Value &x, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 Value im2gray(const Value &x, keel::Allocator *mr) {
     const auto &d = x.dims();
     if (d.is3D() && d.pages() == 3) return detail::rgb2gray(x, mr);
-    if (d.ndim() > 2u)
+    if (d.ndim() > 2)
         throw Error("im2gray: multi-channel image must be M-by-N-by-3", 0, 0, "im2gray", "",
                     "numkit:im2gray:size");
     return x;  // already grayscale

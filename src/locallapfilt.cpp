@@ -64,8 +64,8 @@ Value locallapfiltCompute(const Value &I, keel::f64 sigma, keel::f64 alpha, keel
     if (dI.rows() == 0 || dI.cols() == 0)
         throw Error("locallapfilt: I must be non-empty",
                     0, 0, "locallapfilt", "", "numkit:locallapfilt:empty");
-    const bool isRGB = (dI.ndim() > 2u) && dI.pages() == 3u;
-    const bool isGray = (dI.ndim() <= 2u) || dI.pages() == 1u;
+    const bool isRGB = (dI.ndim() > 2) && dI.pages() == 3u;
+    const bool isGray = (dI.ndim() <= 2) || dI.pages() == 1u;
     if (!isRGB && !isGray)
         throw Error("locallapfilt: I must be H×W (grayscale) or H×W×3 (RGB)",
                     0, 0, "locallapfilt", "", "numkit:locallapfilt:shape");

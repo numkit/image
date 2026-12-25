@@ -167,7 +167,7 @@ void checkImapplymatrixArgs(const Value &M, const Value &x, ValueType output_cla
     internal::requireImageClassAllowComplex(x, "imapplymatrix", "X", 2,
                                 internal::ImgClasses::FloatInt);
     const auto &dx = x.dims();
-    const keel::usize pages = (dx.ndim() > 2u) ? dx.pages() : 1u;
+    const keel::usize pages = (dx.ndim() > 2) ? dx.pages() : 1u;
     const keel::usize Mcols = M.dims().cols();
     if (Mcols != pages)
         throw Error("imapplymatrix: matrix columns must match the third dimension of X",

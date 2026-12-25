@@ -52,7 +52,7 @@ keel::Array<keel::u8> unpackDomain3(const Value &domain, bool is3dVol,
         return keel::Array<keel::u8>(domH * domW * domD, keel::u8{1}, alloc);
     }
     const auto &dd = domain.dims();
-    if (dd.ndim() > 3u)
+    if (dd.ndim() > 3)
         throw Error(keel::format("{}: nhood must be 2-D or 3-D", fn),
                     0, 0, fn, "", keel::format("numkit:{}:evenNhood", fn));
     domH = dd.rows();
@@ -76,7 +76,7 @@ keel::Array<keel::u8> unpackDomain(const Value &domain, keel::usize defaultSz,
         domW = defaultSz;
         return keel::Array<keel::u8>(domH * domW, keel::u8{1}, alloc);
     }
-    if (domain.dims().ndim() > 2u)
+    if (domain.dims().ndim() > 2)
         throw Error(keel::format("{}: nhood must be 2-D", fn),
                     0, 0, fn, "", keel::format("numkit:{}:evenNhood", fn));
     domH = domain.dims().rows();
@@ -941,7 +941,7 @@ void wiener2(const Value &I, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value
     if (opts.size() >= 2u && !opts[1].isEmpty())
         noise = opts[1].toScalar();
 
-    if (I.dims().ndim() > 2u)
+    if (I.dims().ndim() > 2)
         throw Error("wiener2: input must be 2-D",
                     0, 0, "wiener2", "", "numkit:wiener2:expected2D");
     const ValueType cls = I.type();

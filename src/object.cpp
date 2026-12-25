@@ -52,11 +52,6 @@ stem::image::GradientMethod parse_grad_method_2d(keel::StringRef method, keel::S
                 0, 0, fn, "", keel::format("numkit:{}:badMethod", fn));
 }
 
-Value zeros_like(const Value &V, ValueType t, keel::Allocator *mr)
-{
-    return Value::forDims(V.dims(), t, mr);
-}
-
 keel::String toLowerAscii(keel::StringRef s)
 {
     keel::String out = keel::String::from(s);

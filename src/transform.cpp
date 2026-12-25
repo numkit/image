@@ -688,7 +688,7 @@ Value integralImage(const Value &I, const Value &orient, keel::Allocator *mr)
 
 Value integralImage3(const Value &V, keel::ArrayRef<Value> opts, keel::Allocator *mr)
 {
-    if (V.dims().ndim() > 3u)
+    if (V.dims().ndim() > 3)
         throw Error("integralImage3: input must be at most 3-D",
                     0, 0, "integralImage3", "", "numkit:integralImage3:expected3D");
     if (!opts.empty() && !opts[0].isEmpty()) {

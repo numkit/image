@@ -77,14 +77,6 @@ struct DicomWriteParams {
     }
 };
 
-void checkIsdicomArgs(keel::StringRef path)
-{
-    if (path.empty()) {
-        throw Error("isdicom: filename must be a non-empty character vector or string scalar",
-                    0, 0, "isdicom", "", "numkit:isdicom:emptyFilename");
-    }
-}
-
 void checkDicominfoArgs(keel::StringRef filename)
 {
     if (filename.empty()) {

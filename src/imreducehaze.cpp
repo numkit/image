@@ -76,8 +76,8 @@ void checkImreducehazeArgs(const Value &I, keel::f64 amount,
     if (d.rows() == 0 || d.cols() == 0)
         throw Error("imreducehaze: I must be non-empty",
                     0, 0, "imreducehaze", "", "numkit:imreducehaze:empty");
-    const bool isRGB = (d.ndim() > 2u) && d.pages() == 3u;
-    const bool isGray = (d.ndim() <= 2u) || d.pages() == 1u;
+    const bool isRGB = (d.ndim() > 2) && d.pages() == 3u;
+    const bool isGray = (d.ndim() <= 2) || d.pages() == 1u;
     if (!isRGB && !isGray)
         throw Error("imreducehaze: I must be H×W (grayscale) or H×W×3 (RGB)",
                     0, 0, "imreducehaze", "", "numkit:imreducehaze:shape");
@@ -130,7 +130,7 @@ Value imreducehazeCompute(const Value &I, keel::f64 amount,
     const auto &d = I.dims();
     const keel::usize H = d.rows();
     const keel::usize W = d.cols();
-    const keel::usize P = (d.ndim() > 2u) ? d.pages() : 1u;
+    const keel::usize P = (d.ndim() > 2) ? d.pages() : 1u;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f32> atm_override(scratch.allocator());

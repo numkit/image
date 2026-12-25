@@ -409,7 +409,7 @@ Value multissim3Compute(const Value &V, const Value &Vref,
 
     const keel::usize H = V.dims().rows();
     const keel::usize W = V.dims().cols();
-    const keel::usize D = (V.dims().ndim() > 2u) ? V.dims().pages() : 1u;
+    const keel::usize D = (V.dims().ndim() > 2) ? V.dims().pages() : 1u;
     if (!stem::image::multissim_dims_ok(H, W, D, num_scales, true))
         throw Error(keel::format("multissim3: volume too small for NumScales={}", num_scales),
                     0, 0, "multissim3", "", "numkit:multissim3:tooSmall");

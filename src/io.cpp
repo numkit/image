@@ -25,6 +25,7 @@
 #include "png_codec.hpp"
 #include "jpeg_codec.hpp"
 #include "tiff_codec.hpp"
+#include "webp_codec.hpp"
 
 #include "keel/imagefile.h"
 
@@ -42,6 +43,7 @@ keel::StringRef formatStringFromKeel(keel::imagefile::ImageFormat fmt) {
         case keel::imagefile::ImageFormat::Gif:  return "gif";
         case keel::imagefile::ImageFormat::Pnm:  return "pnm";
         case keel::imagefile::ImageFormat::Tga:  return "tga";
+        case keel::imagefile::ImageFormat::Webp: return "webp";
         case keel::imagefile::ImageFormat::Unknown:
             break;
     }
@@ -97,6 +99,7 @@ Value imreadFromBytes(keel::StringRef bytes, keel::Allocator *mr) {
         case keel::imagefile::ImageFormat::Gif:  return readGifViaKeel(data, len, mr);
         case keel::imagefile::ImageFormat::Pnm:  return readPnm(data, len, mr);
         case keel::imagefile::ImageFormat::Tga:  return readTga(data, len, mr);
+        case keel::imagefile::ImageFormat::Webp: return readWebp(data, len, mr);
         case keel::imagefile::ImageFormat::Unknown:
             break;
     }
@@ -105,6 +108,7 @@ Value imreadFromBytes(keel::StringRef bytes, keel::Allocator *mr) {
     try { return readBmp(data, len, mr); } catch (...) {}
     try { return readJpeg(data, len, mr); } catch (...) {}
     try { return readTga(data, len, mr); } catch (...) {}
+    try { return readWebp(data, len, mr); } catch (...) {}
 
     throw Error("imread: failed to decode image - unsupported or unknown format",
                 0, 0, "imread", "", "numkit:imread:unknownFormat");
@@ -138,8 +142,11 @@ keel::String imwriteToBytes(const Value &A, keel::StringRef ext,
         const auto buf = writeTiffToBytes(A, "none", {});
         return keel::String(keel::StringRef(reinterpret_cast<const char *>(buf.data()), buf.size()), mr);
     }
+    if (ext == "webp") {
+        return writeWebpToBytes(A);
+    }
 
-    throw Error(keel::format("imwrite: unsupported extension '{}' (supported: .png, .jpg, .bmp, .tga, .pnm, .tif)", ext),
+    throw Error(keel::format("imwrite: unsupported extension '{}' (supported: .png, .jpg, .bmp, .tga, .pnm, .tif, .webp)", ext),
                 0, 0, "imwrite", "", "numkit:imwrite:ext");
 }
 
@@ -169,6 +176,8 @@ Value imfinfoFromBytes(keel::StringRef bytes, keel::StringRef filename,
         ok = peekPnm(data, len, W, H, bits, channels);
     } else if (fmt == "tga") {
         ok = peekTga(data, len, W, H, bits, channels);
+    } else if (fmt == "webp") {
+        ok = peekWebp(data, len, W, H, bits, channels);
     } else if (fmt == "gif") {
         auto gifInfo = keel::imagefile::peek_gif(keel::ArrayRef<keel::u8>(data, len));
         if (gifInfo) {
@@ -247,6 +256,13 @@ void imread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *pc
         if (outs.size() >= 3u) outs[2] = keel::move(pngRes.alpha);
         return;
     }
+    if (keel::imagefile::sniff_image_format(keel::ArrayRef<keel::u8>(data, len)) == keel::imagefile::ImageFormat::Webp) {
+        auto webpRes = readWebpForImread(data, len, mr);
+        if (!outs.empty()) outs[0] = keel::move(webpRes.image);
+        if (outs.size() >= 2u) outs[1] = keel::move(webpRes.map);
+        if (outs.size() >= 3u) outs[2] = keel::move(webpRes.alpha);
+        return;
+    }
     if (!outs.empty()) {
         outs[0] = imreadFromBytes(bytes, mr);
         if (outs.size() >= 2u) outs[1] = Value::matrix(0, 0, ValueType::DOUBLE, mr);
@@ -272,7 +288,7 @@ void imwrite(const Value &A, const Value &filename, keel::ArrayRef<Value> opts,
     if (!rem.empty() && rem[0].isText()) {
         const keel::String fmt = rem[0].toString(mr);
         if (fmt.is_one_of_ignore_ascii_case(
-                {"png", "tif", "tiff", "bmp", "tga", "jpg", "jpeg", "pnm", "ppm", "pgm", "pbm"})) {
+                {"png", "tif", "tiff", "bmp", "tga", "jpg", "jpeg", "pnm", "ppm", "pgm", "pbm", "webp"})) {
             ext = keel::String::from(fmt.as_ref(), mr);
             ext.to_ascii_lower_in_place();
             nvOpts = rem.slice(1u);
@@ -333,6 +349,28 @@ void imwrite(const Value &A, const Value &filename, keel::ArrayRef<Value> opts,
                         0, 0, "imwrite", "", "numkit:imwrite:write");
         }
         const keel::String bytes = writePngExToBytes(A, cmap, alphaVal, 6);
+        rp.fs->writeFileBytes(rp.path, bytes);
+        return;
+    }
+
+    if (ext == "webp") {
+        Value alphaVal;
+        argcheck::ArgParser ap(nvOpts, "imwrite", isIndexed ? 4 : 3);
+        ap.forEachRawNvPair([&](keel::StringRef key, const Value &v) {
+            if (key.equals_ignore_ascii_case("alpha")) {
+                alphaVal = v;
+            } else {
+                throw Error(keel::format("imwrite WebP: unknown NV key '{}'", key),
+                            0, 0, "imwrite", "", "numkit:imwrite:badNVKey");
+            }
+        }, "badNVName", "badNVName");
+
+        auto rp = resolvePathCtx(pctx, path);
+        if (!rp.fs) {
+            throw Error(keel::format("imwrite: no filesystem for '{}'", path),
+                        0, 0, "imwrite", "", "numkit:imwrite:write");
+        }
+        const keel::String bytes = writeWebpExToBytes(A, alphaVal);
         rp.fs->writeFileBytes(rp.path, bytes);
         return;
     }
